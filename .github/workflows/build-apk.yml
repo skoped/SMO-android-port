@@ -1,0 +1,70 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install Python dependencies
+        run: pip install Pillow
+
+      # The lifted game code (runtime/android/lift, build/android/gen) is not in this repository: it is made from a
+      # game dump the builder owns. The native runtime (libsmo.so) and the libadrenotools hooks come prebuilt from the
+      # upstream release b0.6 and are packaged again with the launcher (Java) of this fork.
+      - name: Fetch upstream native runtime (b0.6)
+        run: |
+          curl -fL -o "$RUNNER_TEMP/upstream.apk" https://github.com/Deez-coder/SMO-android-port/releases/download/b0.6/odyssey-0.6.apk
+          mkdir -p build/android/arm64-v8a/lib
+          unzip -o -j "$RUNNER_TEMP/upstream.apk" 'lib/arm64-v8a/*.so' -d build/android/arm64-v8a/lib/
+          ls -l build/android/arm64-v8a/lib/
+          mkdir -p "$RUNNER_TEMP/adrenotools/build-android/src/hook"
+          cp build/android/arm64-v8a/lib/libhook_impl.so build/android/arm64-v8a/lib/libfile_redirect_hook.so \
+             build/android/arm64-v8a/lib/libgsl_alloc_hook.so build/android/arm64-v8a/lib/libmain_hook.so \
+             "$RUNNER_TEMP/adrenotools/build-android/src/hook/"
+
+      - name: Build APK
+        env:
+          ADRENOTOOLS: ${{ runner.temp }}/adrenotools
+        run: |
+          python tools/android/build_apk.py --abi arm64-v8a
+          cp build/android/smo-arm64-v8a.apk app-debug.apk
+          ls -l app-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: app-debug.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v0.6.1-m3"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then TAG="${GITHUB_REF_NAME}"; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" app-debug.apk --clobber
+          else
+            gh release create "$TAG" app-debug.apk \
+              --title "Odyssey Android port 0.6.1 (fork: Material 3 Expressive, mods, new controls)" \
+              --notes "Fork of Deez-coder/SMO-android-port 0.6 (GPL-3.0). Launcher: Material 3 Expressive design, Mods page (zip + folder, on/off, remove, path), CPU boost default Auto, new placeholder adaptive icon. The native runtime libsmo.so is the upstream 0.6 build; the native C changes in this fork (touch icons, adaptive controls, boost default, thermal guard) need a full native build with your own game dump. Debug signing: uninstall the old app first (this deletes imported game files). See the README for details."
+          fi
