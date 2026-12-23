@@ -64,12 +64,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v0.6.1-m3"
+          TAG="v0.6.2"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then TAG="${GITHUB_REF_NAME}"; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" app-debug.apk --clobber
           else
             gh release create "$TAG" app-debug.apk \
-              --title "Odyssey Android port 0.6.1 (fork: Material 3 Expressive, mods, new controls)" \
-              --notes "Fork of Deez-coder/SMO-android-port 0.6 (GPL-3.0). Launcher: Material 3 Expressive design, Mods page (zip + folder, on/off, remove, path), CPU boost default Auto, new placeholder adaptive icon. The native runtime libsmo.so is the upstream 0.6 build; the native C changes in this fork (touch icons, adaptive controls, boost default, thermal guard) need a full native build with your own game dump. Debug signing: uninstall the old app first (this deletes imported game files). See the README for details."
+              --title "Odyssey Android port 0.6.2 (fork: GameBanana mods, Turnip driver manager, UI fixes)" \
+              --notes "Fork of Deez-coder/SMO-android-port 0.6 (GPL-3.0). New in 0.6.2: Mods page browses Super Mario Odyssey mods from GameBanana (game id 6376; cover, author, category, downloads; Download installs into mods/; list and covers cached offline; manual install kept). New Drivers tab lists Mesa Turnip builds for Adreno 8xx / SM8850 from The412Banner/Banners-Turnip, K11MCH1/AdrenoToolsDrivers and StevenMXZ/Adreno-Tools-Drivers; download, pick the active driver, switch back to the stock driver. The port already loads custom drivers through libadrenotools (files/driver). UI fixes: Export save text contrast in enabled and disabled states; all six tabs fit the screen without clipping. The native runtime libsmo.so is still the upstream 0.6 build; the native C changes (touch icons, adaptive controls, boost default, thermal guard) need a full native build with your own game dump. Debug signing: uninstall the old app first (this deletes imported game files). Mods are credited to GameBanana and their authors. See the README for details."
           fi
