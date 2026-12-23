@@ -39,6 +39,28 @@ Mod format (same as upstream `runtime/nnfs.c` `mods_load`): each mod is a folder
 - **Always on:** buttons that do nothing are hidden when controls are hidden (loading screen via `GameActivity`, in-game menu via `nativeMenuOpen`/`native_hold`). ZL/ZR held swaps A/B to the long jump icon and X/Y to the roll icon. When Cappy is away, X/Y switch to the Cappy return icon; on a capture, X/Y are hidden and A/B show the capture icon.
 - **Best effort:** the capture-state detection reads the player nerve name in `runtime/smo_nerve.c`. It needs the function list TSV (`SMO_FUNCTIONS`, default `..\functions\main_functions.tsv`), which `tools/android/push_data.py` does not push. If the list is missing, the tracker stays off silently and only the always-on states above apply. `SMO_ADAPTIVE=0` turns the adaptive behaviour off.
 
+### 6b. GameBanana mod browser (0.6.2)
+
+The Mods tab also lists Super Mario Odyssey mods from [GameBanana](https://gamebanana.com/games/6376) (game id 6376, checked with the public API `Util/Game/NameMatch`).
+- Each row shows the cover picture, the mod name, the author, the category and the download count (from the mod's profile page).
+- **Download** asks the GameBanana API for the mod's file list, downloads the chosen `.zip` and installs it into `mods/` with the same code as the manual `.zip` install (flat files or one top folder). The installed mod then shows in the installed list with its on/off switch and Remove.
+- If a mod has more than one file, a dialog lets you pick one; the mod is then stored as `mods/<mod name> - <file name>/`.
+- The mod list and cover pictures are cached in `files/cache/` for offline use. Manual install (zip and folder) stays.
+- Mods belong to their authors; GameBanana is credited on the page with an **Open GameBanana** button.
+- The app now asks for the `INTERNET` permission for this page and the Drivers page.
+
+### 6c. Turnip driver manager from GitHub (0.6.2)
+
+The port already has the hook: `runtime/android/android_driver.c` loads a custom Vulkan driver from `files/driver` (a `meta.json` plus the driver `.so`) through libadrenotools when `graphics.ini` has `driver = custom`. The new **Drivers** tab builds on it:
+- **Mesa Turnip builds (GitHub)** lists Adreno 8xx builds from `The412Banner/Banners-Turnip` (A8xx, Banners-AIO; README lists Adreno 810-840 and 850), `K11MCH1/AdrenoToolsDrivers` (`turnip_a8xx.zip`) and `StevenMXZ/Adreno-Tools-Drivers` (Gen8). All three were checked to cover Adreno 840 in the Snapdragon 8 Elite Gen 5 (SM8850). The page shows your chip (`Build.SOC_MODEL`).
+- **Get** downloads the zip and unpacks it under `files/drivers/<name>/`. The list of builds and downloads is cached for offline use.
+- **Use** copies that driver to `files/driver` and sets `driver = custom`. **Switch to the phone's own driver (stock)** sets `driver = system`. A driver change takes effect at the next game start.
+- Manual driver package install and removal stay on the same page.
+
+### 6d. UI fixes (0.6.2)
+- **Export save… button:** the text colour now follows the button state: dark text on the mint pill when enabled, pale text on a dark grey pill when disabled. The same rule applies to every button, including Play.
+- **Tab row:** all six tabs (Game, Graphics, Controls, Advanced, Mods, Drivers) share the screen width and shrink their text a little when the font is large, so "Advanced" is no longer clipped at the right edge.
+
 ### 6. App icon
 
 `tools/android/make_icon.py` now draws a clean, flat placeholder: a bold coral ring and a mint dot on a deep plum field. It is a normal adaptive icon: one background PNG + one foreground PNG per density (`mipmap-mdpi` ... `mipmap-xxxhdpi`) plus `mipmap-anydpi-v26/ic_launcher.xml`. To swap it, edit the colours/drawing in `background()` and `foreground()`, or set `SMO_ICON=/path/picture.png` (with transparency) to put your own picture in the middle. Manifest version bumped to 0.6.1 (66).

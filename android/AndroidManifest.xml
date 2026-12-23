@@ -4,10 +4,12 @@
      app's external files folder (tools/android/push_data.py). A private build for the owner of the game. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.mobileodyssey.game"
-    android:versionCode="66"
-    android:versionName="0.6.1">
+    android:versionCode="67"
+    android:versionName="0.6.2">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+    <!-- fork: GameBanana mod list and downloads, GitHub Turnip driver list and downloads -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Vulkan 1.3: what the renderer asks of a device (runtime/nvn_vk.c) -->
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x403000" android:required="true" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />

@@ -18,6 +18,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.TypedValue;
+import android.widget.ImageView;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.InputDevice;
@@ -54,8 +58,11 @@ public class LauncherActivity extends Activity {
     static final int SURF2 = 0xFF241C28, SURF3 = 0xFF352A37, ON_ACCENT = 0xFF4E1215, PRIMARY_CONT = 0xFF8F2429,
                      ON_PC = 0xFFFFDAD7, SEC_CONT = 0xFF5C4322, ON_SEC = 0xFFFFE2BD, DARK = 0xFF1B1216;
     static final int REQ_GAME = 1, REQ_DRIVER = 2, REQ_MOD = 3, REQ_KEYS = 4, REQ_PACKAGE = 5, REQ_SAVE_OUT = 6, REQ_SAVE_IN = 7, REQ_LOGS = 8, REQ_BENCH = 9, REQ_MOD_FOLDER = 10;
+    static final int DIS_BG = 0xFF3A2F38, DIS_TXT = 0xFFE8DEE2;
+    volatile boolean gbTried, gbOffline, drvTried, drvOffline;
+    final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
     java.util.Map<String, byte[]> keys;                  /* the parsed prod.keys while an NSP / XCI import runs (the file stays in keysFile()) */
-    static final String[] TABS = {"Game", "Graphics", "Controls", "Advanced", "Mods"};
+    static final String[] TABS = {"Game", "Graphics", "Controls", "Advanced", "Mods", "Drivers"};
 
     File root, config;
     LinearLayout content;
@@ -101,24 +108,25 @@ public class LauncherActivity extends Activity {
         head.addView(ver);
         page.addView(head);
 
-        HorizontalScrollView tabScroll = new HorizontalScrollView(this);
-        tabScroll.setHorizontalScrollBarEnabled(false);
-        tabScroll.setClipToPadding(false);
+        /* skoped fork: all six tabs share the width of the screen and their text shrinks a little when the font is
+         * large, so no tab (for example "Advanced") is clipped at the right edge on a narrow phone. */
         LinearLayout tabs = new LinearLayout(this);
-        tabs.setPadding(dp(16), dp(8), dp(16), dp(10));
+        tabs.setPadding(dp(12), dp(8), dp(12), dp(10));
         for (int i = 0; i < TABS.length; i++) {
             final int t = i;
-            TextView tv = text(TABS[i], 14, DIM, 700);
-            tv.setPadding(dp(20), dp(11), dp(20), dp(11));
+            TextView tv = text(TABS[i], 13, DIM, 700);
+            tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(true);
+            tv.setPadding(dp(2), dp(11), dp(2), dp(11));
+            tv.setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, TypedValue.COMPLEX_UNIT_SP);
             tv.setOnClickListener(v -> show(t));
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
-            tlp.setMargins(0, 0, dp(8), 0);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
+            tlp.setMargins(i == 0 ? 0 : dp(4), 0, 0, 0);
             tv.setLayoutParams(tlp);
             tabs.addView(tv);
             tabViews.add(tv);
         }
-        tabScroll.addView(tabs);
-        page.addView(tabScroll);
+        page.addView(tabs);
 
         ScrollView sv = new ScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -162,6 +170,7 @@ public class LauncherActivity extends Activity {
         return false;
     }
 
+    @Override protected void onDestroy() { pool.shutdownNow(); super.onDestroy(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); }
     @Override protected void onResume() { super.onResume(); benchFinish(); if (content != null) show(tab); }
 
@@ -192,7 +201,8 @@ public class LauncherActivity extends Activity {
             case 1: graphicsPage(); break;
             case 2: controlsPage(); break;
             case 3: advancedPage(); break;
-            default: modsPage(); break;
+            case 4: modsPage(); break;
+            default: driversPage(); break;
         }
         if (changed && content != null) {                    /* M3 Expressive motion: the page rises and fades in */
             content.setAlpha(0f);
@@ -277,7 +287,6 @@ public class LauncherActivity extends Activity {
         play.setTextSize(19);
         play.setTypeface(Typeface.create("sans-serif", 800));
         play.setEnabled(have);
-        if (!have) play.setTextColor(DIM);
         play.setOnClickListener(v -> { if (archOk()) vulkanOk(() -> startActivity(new Intent(this, GameActivity.class))); });
         hero.addView(play, new LinearLayout.LayoutParams(-1, dp(68)));
         TextView hint = text(have ? "Resolution " + resTxt + " · More options in the Graphics tab" : "Add your own game files below to start.", 12, DIM, 500);
@@ -339,8 +348,7 @@ public class LauncherActivity extends Activity {
                 + "kept as a backup in userdata/.", 12, DIM, 400));
         sv.addView(space(10));
         Button ex = button("Export save…", ACCENT2);
-        ex.setEnabled(files.length > 0);
-        if (files.length == 0) ex.setTextColor(DIM);
+        ex.setEnabled(files.length > 0);          /* text and pill change with the state (button(): dark text on mint, pale text on dark grey when off) */
         ex.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -596,22 +604,7 @@ public class LauncherActivity extends Activity {
     }
 
     void advancedPage() {
-        Ini g = new Ini(new File(config, "graphics.ini"));
-        LinearLayout c = card();
-        c.addView(header("Graphics driver"));
-        c.addView(text("Snapdragon phones can use a custom Vulkan driver (Mesa Turnip, an adrenotools package .zip). Other "
-                + "phones (MediaTek, Exynos) always use their own driver.", 13, DIM, false));
-        c.addView(space(8));
-        c.addView(statusLine("Installed custom driver", customDriverName(), DIM));
-        c.addView(choice(g, "driver", "Use", new String[]{"custom", "system"}, new String[]{"Custom if installed", "Phone's own"}, "custom", null));
-        Button imp = button("Install a driver package (.zip)…", CARD2);
-        imp.setOnClickListener(v -> { Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("application/zip"); startActivityForResult(i, REQ_DRIVER); });
-        c.addView(imp, new LinearLayout.LayoutParams(-1, dp(48)));
-        c.addView(space(6));
-        Button rm = button("Remove the custom driver", CARD2);
-        rm.setOnClickListener(v -> { deleteTree(new File(root, "driver")); toast("Custom driver removed"); show(3); });
-        c.addView(rm, new LinearLayout.LayoutParams(-1, dp(48)));
-        content.addView(c);
+        /* skoped fork: the graphics driver controls moved to their own Drivers tab (driversPage). */
 
         LinearLayout lg = card();
         lg.addView(header("Logs"));
@@ -745,6 +738,40 @@ public class LauncherActivity extends Activity {
         });
         c.addView(folder, new LinearLayout.LayoutParams(-1, dp(54)));
         content.addView(c);
+
+        /* skoped fork: GameBanana mod browser (game id 6376 = Super Mario Odyssey, checked with the public API). */
+        LinearLayout gb = card();
+        gb.addView(header("GameBanana mods"));
+        gb.addView(text("Mods for Super Mario Odyssey from GameBanana (gamebanana.com). Tap Download to get a mod's file and "
+                + "install it into the list above. The list and cover pictures are saved for offline use. Mods are credited "
+                + "to GameBanana and to their authors.", 13, DIM, 400));
+        gb.addView(space(8));
+        gbLoadList(false);
+        if (gbOffline) {
+            TextView off = text("Offline: showing the saved list. Downloads need a connection.", 12, WARN, 700);
+            off.setPadding(0, dp(4), 0, dp(6));
+            gb.addView(off);
+        }
+        LinearLayout acts = new LinearLayout(this);
+        Button ref = button("Refresh", SURF3);
+        ref.setOnClickListener(v -> gbLoadList(true));
+        acts.addView(ref, new LinearLayout.LayoutParams(0, dp(46), 1));
+        Button web = button("Open GameBanana", SURF3);
+        web.setOnClickListener(v -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://gamebanana.com/games/" + GB_GAME))); } catch (Exception ignored) { } });
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, dp(46), 1);
+        wlp.setMargins(dp(6), 0, 0, 0);
+        acts.addView(web, wlp);
+        gb.addView(acts);
+        JSONArray cached = cachedArray("gb_mods.json");
+        if (cached == null || cached.length() == 0) {
+            gb.addView(space(10));
+            gb.addView(text(gbTried ? "No mods loaded yet. Tap Refresh to try again." : "Loading the mod list…", 13, DIM, 500));
+        } else for (int i = 0; i < cached.length(); i++) {
+            JSONObject mo = cached.optJSONObject(i);
+            if (mo != null) gb.addView(gbModRow(mo));
+        }
+        content.addView(gb);
+
         LinearLayout p = card();
         p.addView(header("Mod folder"));
         TextView path = text(mods.getAbsolutePath(), 13, TEXT, 600);
@@ -780,7 +807,7 @@ public class LauncherActivity extends Activity {
             importPackage(u);
         }
         else if (req == REQ_GAME) importGame(u);
-        else if (req == REQ_DRIVER) background("Installing the driver…", () -> unzip(u, new File(root, "driver"), true), () -> show(3));
+        else if (req == REQ_DRIVER) background("Installing the driver…", () -> unzip(u, new File(root, "driver"), true), () -> show(5));
         else if (req == REQ_MOD) background("Installing the mod…", () -> installModZip(u, modName(u)), () -> show(4));
         else if (req == REQ_MOD_FOLDER) background("Installing the mod folder…", () -> installModFolder(u), () -> show(4));
         else if (req == REQ_SAVE_OUT) background("Exporting the save…", () -> exportSave(u), () -> toast("Save exported"));
@@ -901,16 +928,32 @@ public class LauncherActivity extends Activity {
     }
 
     /* skoped fork, mods: install a mod .zip as mods/<name>/. A zip with one top folder (MyMod/romfs/...) is flattened, so
-     * the files sit at mods/<name>/romfs/... as nnfs.c mods_load expects. */
+     * the files sit at mods/<name>/romfs/... as nnfs.c mods_load expects. The same code installs a manual .zip from the
+     * file picker and a .zip downloaded from GameBanana (gbInstall). */
     void installModZip(Uri zip, String name) throws Exception {
+        try (InputStream in = getContentResolver().openInputStream(zip)) { installModStream(in, name); }
+    }
+    void installModStream(InputStream in, String name) throws Exception {
         File mods = new File(root, "mods");
+        mods.mkdirs();
         File tmp = new File(mods, ".install-" + System.currentTimeMillis());
-        unzip(zip, tmp, true);
+        tmp.mkdirs();
+        String base = tmp.getCanonicalPath() + File.separator;
+        try (ZipInputStream z = new ZipInputStream(in)) {
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                File out = new File(tmp, e.getName());
+                if (!out.getCanonicalPath().startsWith(base)) continue;     /* no entry may write outside the folder */
+                if (e.isDirectory()) { out.mkdirs(); continue; }
+                out.getParentFile().mkdirs();
+                try (OutputStream os = new FileOutputStream(out)) { pipe(z, os); }
+            }
+        }
         File top = tmp;
         for (File[] k; (k = top.listFiles()) != null && k.length == 1 && k[0].isDirectory(); ) top = k[0];
         File dest = new File(mods, name);
         deleteTree(dest);
-        if (!top.renameTo(dest)) { copyDir(top, dest); deleteTree(tmp); }
+        if (!top.renameTo(dest)) copyDir(top, dest);
+        deleteTree(tmp);
     }
     void installModFolder(Uri tree) throws Exception {
         String doc = DocumentsContract.getTreeDocumentId(tree);
@@ -1018,6 +1061,481 @@ public class LauncherActivity extends Activity {
         return n.isEmpty() ? "mod" : n;
     }
 
+    /* ------------------------------------------------------------ GameBanana mod browser (skoped fork)
+     * gamebanana.com public API (read only, no key): the game id of SUPER MARIO ODYSSEY is 6376
+     * (checked with /apiv11/Util/Game/NameMatch?_sName=Super%20Mario%20Odyssey). The list and the cover pictures are
+     * kept under files/cache/ so the page works offline; downloads need a connection. Mods belong to their authors. */
+    static final int GB_GAME = 6376;
+    static final String GB_API = "https://gamebanana.com/apiv11", GB_UA = "OdysseyAndroidPort/0.6.2";
+    File cacheDir() { File d = new File(root, "cache"); d.mkdirs(); return d; }
+
+    JSONArray cachedArray(String name) {
+        File f = new File(cacheDir(), name);
+        if (!f.isFile()) return null;
+        try { return new JSONArray(new String(readAll(new FileInputStream(f)), StandardCharsets.UTF_8)); } catch (Exception e) { return null; }
+    }
+    void saveArray(String name, JSONArray a) {
+        try {
+            File t = new File(cacheDir(), name + ".tmp");
+            try (OutputStream o = new FileOutputStream(t)) { o.write(a.toString().getBytes(StandardCharsets.UTF_8)); }
+            t.renameTo(new File(cacheDir(), name));
+        } catch (Exception ignored) { }
+    }
+    static byte[] httpGet(String url) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setRequestProperty("User-Agent", GB_UA);
+        c.setRequestProperty("Accept", "application/json");
+        int code = c.getResponseCode();
+        if (code >= 400) { c.disconnect(); throw new java.io.IOException("HTTP " + code); }
+        try (InputStream in = c.getInputStream()) { return readAll(in); }
+    }
+    static void httpDownload(String url, File out) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setInstanceFollowRedirects(true);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(60000);
+        c.setRequestProperty("User-Agent", GB_UA);
+        int code = c.getResponseCode();
+        if (code >= 400) { c.disconnect(); throw new java.io.IOException("HTTP " + code); }
+        out.getParentFile().mkdirs();
+        try (InputStream in = c.getInputStream(); OutputStream os = new FileOutputStream(out)) { pipe(in, os); }
+    }
+
+    void gbLoadList(boolean force) {
+        if (gbTried && !force) return;
+        gbTried = true;
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                JSONObject sub = new JSONObject(new String(httpGet(GB_API + "/Game/" + GB_GAME + "/Subfeed?_nPage=1&_nPerpage=15&_sSort=default"), StandardCharsets.UTF_8));
+                JSONArray recs = sub.optJSONArray("_aRecords");
+                List<JSONObject> mods = new ArrayList<>();
+                if (recs != null) for (int i = 0; i < recs.length(); i++) {
+                    JSONObject r = recs.optJSONObject(i);
+                    if (r == null || !"Mod".equals(r.optString("_sModelName"))) continue;
+                    JSONObject m = new JSONObject();
+                    m.put("id", r.optInt("_idRow"));
+                    m.put("name", r.optString("_sName"));
+                    JSONObject sb = r.optJSONObject("_aSubmitter");
+                    m.put("author", sb != null ? sb.optString("_sName", "?") : "?");
+                    JSONObject rc = r.optJSONObject("_aRootCategory"), sc = r.optJSONObject("_aSubCategory");
+                    String cat = rc != null ? rc.optString("_sName", "") : "";
+                    if (sc != null && !sc.optString("_sName", "").isEmpty()) cat += (cat.isEmpty() ? "" : " / ") + sc.optString("_sName");
+                    m.put("cat", cat);
+                    String cover = "";
+                    JSONObject pm = r.optJSONObject("_aPreviewMedia");
+                    JSONArray imgs = pm != null ? pm.optJSONArray("_aImages") : null;
+                    if (imgs != null && imgs.length() > 0) {
+                        JSONObject im = imgs.optJSONObject(0);
+                        if (im != null) {
+                            String base = im.optString("_sBaseUrl", ""), f = im.optString("_sFile220", "");
+                            if (f.isEmpty()) f = im.optString("_sFile", "");
+                            if (!base.isEmpty() && !f.isEmpty()) cover = base + "/" + f;
+                        }
+                    }
+                    m.put("cover", cover);
+                    m.put("dl", -1);
+                    mods.add(m);
+                }
+                /* download counts are on each mod's profile page; a small pool keeps the page load short */
+                List<java.util.concurrent.Future<?>> fs = new ArrayList<>();
+                for (JSONObject m : mods) {
+                    final JSONObject mm = m;
+                    fs.add(pool.submit(() -> {
+                        try {
+                            JSONObject p = new JSONObject(new String(httpGet(GB_API + "/Mod/" + mm.getInt("id") + "/ProfilePage"), StandardCharsets.UTF_8));
+                            mm.put("dl", p.optInt("_nDownloadCount", -1));
+                        } catch (Exception ignored) { }
+                    }));
+                }
+                for (java.util.concurrent.Future<?> f : fs) try { f.get(20, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) { }
+                JSONArray out = new JSONArray();
+                for (JSONObject m : mods) out.put(m);
+                saveArray("gb_mods.json", out);
+                ok = true;
+            } catch (Exception ignored) { }
+            gbOffline = !ok;
+            runOnUiThread(() -> { if (!isFinishing() && !isDestroyed() && tab == 4) show(4); });
+        }, "gb-list").start();
+    }
+    void gbImage(ImageView iv, JSONObject m) {
+        final int id = m.optInt("id");
+        File f = new File(cacheDir(), "gb_" + id + ".jpg");
+        if (f.isFile()) {
+            android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath());
+            if (bm != null) { iv.setImageBitmap(bm); return; }
+        }
+        final String url = m.optString("cover", "");
+        if (url.isEmpty() || pool.isShutdown()) return;
+        pool.submit(() -> {
+            try {
+                byte[] b = httpGet(url);
+                try (OutputStream o = new FileOutputStream(f)) { o.write(b); }
+                final android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length);
+                if (bm != null) runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) iv.setImageBitmap(bm); });
+            } catch (Exception ignored) { }
+        });
+    }
+    static String countText(int n) {
+        if (n < 0) return "downloads: —";
+        if (n >= 1000000) return String.format(java.util.Locale.ROOT, "%.1fM downloads", n / 1e6);
+        if (n >= 1000) return String.format(java.util.Locale.ROOT, "%.1fk downloads", n / 1e3);
+        return n + (n == 1 ? " download" : " downloads");
+    }
+    View gbModRow(JSONObject mo) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(10), dp(10), dp(10));
+        row.setBackground(round(SURF3, 20));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.setMargins(0, dp(6), 0, 0);
+        row.setLayoutParams(rlp);
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setBackground(round(SURF2, 14));
+        iv.setClipToOutline(true);
+        row.addView(iv, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        gbImage(iv, mo);
+        LinearLayout cols = new LinearLayout(this);
+        cols.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1);
+        clp.setMargins(dp(12), 0, dp(8), 0);
+        TextView nm = text(mo.optString("name", "?"), 14, TEXT, 700);
+        nm.setMaxLines(2);
+        cols.addView(nm);
+        cols.addView(text("by " + mo.optString("author", "?"), 12, DIM, 500));
+        String cat = mo.optString("cat", "");
+        if (!cat.isEmpty()) cols.addView(text(cat, 11, DIM, 500));
+        cols.addView(text(countText(mo.optInt("dl", -1)), 11, ACCENT2, 700));
+        row.addView(cols, clp);
+        Button get = button("Download", ACCENT2);
+        get.setTextSize(12);
+        get.setPadding(dp(10), dp(4), dp(10), dp(4));
+        get.setMinHeight(dp(40));
+        get.setOnClickListener(v -> gbFetchFiles(mo));
+        row.addView(get, new LinearLayout.LayoutParams(-2, dp(42)));
+        return row;
+    }
+    /* Asks GameBanana for the mod's file list, then downloads the chosen .zip and installs it like a manual .zip. */
+    void gbFetchFiles(JSONObject mo) {
+        if (gameRunning()) { gameRunningDialog(); return; }
+        final int id = mo.optInt("id");
+        final String name = mo.optString("name", "Mod " + id);
+        AlertDialog d = new AlertDialog.Builder(this).setMessage("Getting the files of \"" + name + "\"…").setCancelable(false).show();
+        new Thread(() -> {
+            String err = null;
+            List<String[]> files = new ArrayList<>();         /* file name, url, size */
+            try {
+                JSONObject dp = new JSONObject(new String(httpGet(GB_API + "/Mod/" + id + "/DownloadPage"), StandardCharsets.UTF_8));
+                JSONArray fa = dp.optJSONArray("_aFiles");
+                if (fa != null) for (int i = 0; i < fa.length(); i++) {
+                    JSONObject f = fa.optJSONObject(i);
+                    if (f == null) continue;
+                    files.add(new String[]{f.optString("_sFile", "mod.zip"), f.optString("_sDownloadUrl", ""), String.valueOf(f.optLong("_nFilesize", 0))});
+                }
+            } catch (Exception e) { err = e.getMessage(); }
+            final String fe = err;
+            runOnUiThread(() -> {
+                dismissSafely(d);
+                if (isFinishing() || isDestroyed()) return;
+                if (fe != null) { toast("Could not get the mod's files: " + fe); return; }
+                if (files.isEmpty()) { toast("This mod has no download file"); return; }
+                if (files.size() == 1) gbInstall(id, name, files.get(0)[1], files.get(0)[0], true);
+                else {
+                    String[] labels = new String[files.size()];
+                    for (int i = 0; i < files.size(); i++) {
+                        long sz = 0;
+                        try { sz = Long.parseLong(files.get(i)[2]); } catch (Exception ignored) { }
+                        labels[i] = files.get(i)[0] + (sz > 0 ? "  (" + String.format(java.util.Locale.ROOT, "%.1f MB", sz / 1048576.0) + ")" : "");
+                    }
+                    new AlertDialog.Builder(this).setTitle("Pick a file for " + name).setItems(labels, (x, i) ->
+                            gbInstall(id, name, files.get(i)[1], files.get(i)[0], false))
+                            .setNegativeButton("Cancel", null).show();
+                }
+            });
+        }, "gb-files").start();
+    }
+    void gbInstall(int id, String modName, String url, String fileName, boolean single) {
+        if (!fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) { toast("Only .zip mod files can be installed: " + fileName); return; }
+        if (url.isEmpty()) { toast("No download link for " + fileName); return; }
+        final String folder = sanitizeModName(single ? modName : modName + " - " + fileName.replaceAll("(?i)\\.zip$", ""));
+        final boolean[] ok = {false};
+        background("Downloading and installing the mod…", () -> {
+            File tmp = new File(cacheDir(), "dl_" + id + ".zip");
+            try {
+                httpDownload(url, tmp);
+                try (InputStream in = new FileInputStream(tmp)) { installModStream(in, folder); }
+                ok[0] = true;
+            } finally { tmp.delete(); }
+        }, () -> {
+            if (ok[0]) {
+                new Ini(new File(config, "mods.ini")).set(folder, "on");
+                toast("Installed: " + folder);
+            }
+            if (tab == 4) show(4);
+        });
+    }
+    static String sanitizeModName(String s) {
+        String n = s == null ? "" : s.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").replaceAll("^[. ]+|[. ]+$", "");
+        if (n.length() > 60) n = n.substring(0, 60);
+        return n.isEmpty() ? "mod" : n;
+    }
+
+    /* ------------------------------------------------------------ Turnip driver manager (skoped fork)
+     * The port already loads a custom Vulkan driver: runtime/android/android_driver.c reads <files>/driver
+     * (meta.json + the driver .so) and opens it through libadrenotools when graphics.ini has driver = custom; the
+     * launcher only adds a browser and a store under drivers/. Repos checked to cover Adreno 8xx (SM8850 = Snapdragon
+     * 8 Elite Gen 5, Adreno 840):
+     *  - The412Banner/Banners-Turnip: "-A8xx" and "-Banners-AIO" zips (README lists Adreno 810..840, 850)
+     *  - K11MCH1/AdrenoToolsDrivers: turnip_a8xx.zip (v26.0.0-rc08, "a8xx Turnip")
+     *  - StevenMXZ/Adreno-Tools-Drivers: "Gen8" zips (repo description: A8xx) */
+    static final String[][] TURNIP_REPOS = {
+            {"The412Banner/Banners-Turnip", "Banners-Turnip"},
+            {"K11MCH1/AdrenoToolsDrivers", "K11MCH1"},
+            {"StevenMXZ/Adreno-Tools-Drivers", "StevenMXZ"}};
+    static boolean turnipAsset(String repo, String asset) {
+        String a = asset.toLowerCase(java.util.Locale.ROOT);
+        if (!a.endsWith(".zip")) return false;
+        if (repo.contains("K11MCH1")) return a.equals("turnip_a8xx.zip");
+        if (repo.contains("StevenMXZ")) return a.contains("gen8");
+        return a.endsWith("-a8xx.zip") || a.endsWith("-banners-aio.zip");
+    }
+    void drvLoadList(boolean force) {
+        if (drvTried && !force) return;
+        drvTried = true;
+        new Thread(() -> {
+            JSONArray out = new JSONArray();
+            for (String[] repo : TURNIP_REPOS) {
+                try {
+                    JSONArray rels = new JSONArray(new String(httpGet("https://api.github.com/repos/" + repo[0] + "/releases?per_page=3"), StandardCharsets.UTF_8));
+                    for (int i = 0; i < rels.length(); i++) {
+                        JSONObject r = rels.optJSONObject(i);
+                        if (r == null) continue;
+                        String tag = r.optString("tag_name", "");
+                        JSONArray as = r.optJSONArray("assets");
+                        if (as == null) continue;
+                        for (int j = 0; j < as.length(); j++) {
+                            JSONObject a = as.optJSONObject(j);
+                            if (a == null) continue;
+                            String an = a.optString("name", "");
+                            if (!turnipAsset(repo[0], an)) continue;
+                            JSONObject d = new JSONObject();
+                            d.put("src", repo[1]);
+                            d.put("tag", tag);
+                            d.put("asset", an);
+                            d.put("url", a.optString("browser_download_url", ""));
+                            d.put("size", a.optLong("size", 0));
+                            d.put("gpu", an.toLowerCase(java.util.Locale.ROOT).contains("aio") ? "All Adreno" : "Adreno 8xx");
+                            out.put(d);
+                        }
+                    }
+                } catch (Exception ignored) { }
+            }
+            if (out.length() > 0) saveArray("drivers.json", out);
+            drvOffline = out.length() == 0;
+            runOnUiThread(() -> { if (!isFinishing() && !isDestroyed() && tab == 5) show(5); });
+        }, "drv-list").start();
+    }
+    String driverLabel(File dir) {
+        try {
+            String s = new String(readAll(new FileInputStream(new File(dir, "meta.json"))), StandardCharsets.UTF_8);
+            int i = s.indexOf("\"name\"");
+            if (i >= 0) { int a = s.indexOf('"', s.indexOf(':', i) + 1), b = s.indexOf('"', a + 1); if (a > 0 && b > a) return s.substring(a + 1, b); }
+        } catch (Exception ignored) { }
+        return dir.getName();
+    }
+    static String sanitizeDriverDir(String asset) {
+        String n = asset.replaceAll("(?i)\\.zip$", "").replaceAll("[^A-Za-z0-9._-]", "_");
+        return n.isEmpty() ? "driver" : n;
+    }
+    void unzipFile(File zip, File dest) throws Exception {
+        dest.mkdirs();
+        String base = dest.getCanonicalPath() + File.separator;
+        try (ZipInputStream z = new ZipInputStream(new FileInputStream(zip))) {
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                File out = new File(dest, e.getName());
+                if (!out.getCanonicalPath().startsWith(base)) continue;
+                if (e.isDirectory()) { out.mkdirs(); continue; }
+                out.getParentFile().mkdirs();
+                try (OutputStream os = new FileOutputStream(out)) { pipe(z, os); }
+            }
+        }
+    }
+    View turnipRow(JSONObject d) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(10), dp(10));
+        row.setBackground(round(SURF3, 20));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.setMargins(0, dp(6), 0, 0);
+        row.setLayoutParams(rlp);
+        LinearLayout cols = new LinearLayout(this);
+        cols.setOrientation(LinearLayout.VERTICAL);
+        cols.addView(text(d.optString("src", "?") + " · " + d.optString("tag", ""), 14, TEXT, 700));
+        cols.addView(text(d.optString("asset", ""), 11, DIM, 500));
+        cols.addView(text(d.optString("gpu", "") + " · " + String.format(java.util.Locale.ROOT, "%.1f MB", d.optLong("size", 0) / 1048576.0), 11, ACCENT2, 700));
+        row.addView(cols, new LinearLayout.LayoutParams(0, -2, 1));
+        Button get = button("Get", ACCENT2);
+        get.setTextSize(12);
+        get.setPadding(dp(12), dp(4), dp(12), dp(4));
+        get.setMinHeight(dp(40));
+        get.setOnClickListener(v -> driverDownload(d));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, dp(42));
+        glp.setMargins(dp(8), 0, 0, 0);
+        row.addView(get, glp);
+        return row;
+    }
+    void driverDownload(JSONObject d) {
+        final String url = d.optString("url", ""), asset = d.optString("asset", "");
+        if (url.isEmpty()) return;
+        final String slug = sanitizeDriverDir(asset);
+        final boolean[] ok = {false};
+        background("Downloading " + slug + "…", () -> {
+            File tmp = new File(cacheDir(), "drv_" + slug + ".zip");
+            try {
+                httpDownload(url, tmp);
+                File dest = new File(new File(root, "drivers"), slug);
+                deleteTree(dest);
+                unzipFile(tmp, dest);
+                File[] k = dest.listFiles();
+                if (k == null || k.length == 0) throw new java.io.IOException("the zip had no files");
+                ok[0] = true;
+            } finally { tmp.delete(); }
+        }, () -> {
+            if (ok[0]) toast("Driver downloaded: " + slug);
+            if (tab == 5) show(5);
+        });
+    }
+    void driverActivate(File dir) {
+        final boolean[] ok = {false};
+        background("Switching the driver…", () -> {
+            File dest = new File(root, "driver");
+            deleteTree(dest);
+            copyDir(dir, dest);
+            try (OutputStream o = new FileOutputStream(new File(dest, ".from"))) { o.write(dir.getName().getBytes(StandardCharsets.UTF_8)); }
+            ok[0] = true;
+        }, () -> {
+            if (ok[0]) {
+                new Ini(new File(config, "graphics.ini")).set("driver", "custom");
+                toast("Active driver: " + driverLabel(dir) + " (used at the next game start)");
+            }
+            if (tab == 5) show(5);
+        });
+    }
+    View driverRow(Ini g, File dir, boolean active) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(10), dp(10));
+        row.setBackground(round(SURF3, 20));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.setMargins(0, dp(4), 0, dp(4));
+        row.setLayoutParams(rlp);
+        LinearLayout cols = new LinearLayout(this);
+        cols.setOrientation(LinearLayout.VERTICAL);
+        cols.addView(text(driverLabel(dir), 14, TEXT, 700));
+        cols.addView(text((active ? "Active · " : "") + dir.getName(), 11, active ? ACCENT2 : DIM, 500));
+        row.addView(cols, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!active) {
+            Button use = button("Use", ACCENT2);
+            use.setTextSize(12);
+            use.setPadding(dp(12), dp(4), dp(12), dp(4));
+            use.setMinHeight(dp(38));
+            use.setOnClickListener(v -> driverActivate(dir));
+            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(-2, dp(40));
+            ulp.setMargins(dp(6), 0, 0, 0);
+            row.addView(use, ulp);
+        }
+        TextView del = text("Delete", 12, 0xFFFFDAD6, 800);
+        del.setPadding(dp(10), dp(8), dp(10), dp(8));
+        del.setBackground(round(0xFF6B2B30, 16));
+        press(del);
+        del.setOnClickListener(v -> confirm("Delete the driver \"" + driverLabel(dir) + "\"?", "Delete", () -> {
+            String from = "";
+            try { from = new String(readAll(new FileInputStream(new File(root, "driver/.from"))), StandardCharsets.UTF_8).trim(); } catch (Exception ignored) { }
+            if (dir.getName().equals(from)) deleteTree(new File(root, "driver"));
+            deleteTree(dir);
+            toast("Driver deleted");
+            show(5);
+        }));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
+        dlp.setMargins(dp(6), 0, 0, 0);
+        row.addView(del, dlp);
+        return row;
+    }
+    void driversPage() {
+        Ini g = new Ini(new File(config, "graphics.ini"));
+        boolean custom = !"phone's own".equals(driverStatus());
+        content.addView(note("Snapdragon phones can use a custom Vulkan driver (Mesa Turnip). Other phones (MediaTek, Exynos) "
+                + "always use their own driver."));
+        LinearLayout c = card();
+        c.addView(header("Active graphics driver"));
+        c.addView(statusLine("Active", driverStatus(), custom ? ACCENT2 : DIM));
+        c.addView(text("The port loads a custom Vulkan driver from its own data folder (files/driver, through libadrenotools; "
+                + "runtime/android/android_driver.c). The choice is graphics.ini driver = custom / system. A driver change "
+                + "takes effect the next time the game starts.", 12, DIM, 400));
+        c.addView(space(8));
+        Button stock = button(custom ? "Switch to the phone's own driver (stock)" : "Phone's own driver (stock) is active", custom ? ACCENT2 : SURF3);
+        stock.setEnabled(custom);
+        stock.setOnClickListener(v -> { g.set("driver", "system"); toast("Using the phone's own driver"); show(5); });
+        c.addView(stock, new LinearLayout.LayoutParams(-1, dp(50)));
+        content.addView(c);
+
+        LinearLayout dd = card();
+        dd.addView(header("Downloaded drivers"));
+        File store = new File(root, "drivers");
+        File[] ds = store.listFiles(File::isDirectory);
+        String activeSrc = "";
+        try { activeSrc = new String(readAll(new FileInputStream(new File(root, "driver/.from"))), StandardCharsets.UTF_8).trim(); } catch (Exception ignored) { }
+        if (ds == null || ds.length == 0) {
+            dd.addView(text("No drivers downloaded yet. Get one below, or install an adrenotools driver package (.zip).", 13, DIM, 500));
+        } else {
+            java.util.Arrays.sort(ds, java.util.Comparator.comparing(File::getName));
+            for (File d : ds) dd.addView(driverRow(g, d, custom && d.getName().equals(activeSrc)));
+        }
+        dd.addView(space(10));
+        Button imp = button("Install a driver package (.zip)…", SURF3);
+        imp.setOnClickListener(v -> { Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("application/zip"); startActivityForResult(i, REQ_DRIVER); });
+        dd.addView(imp, new LinearLayout.LayoutParams(-1, dp(48)));
+        dd.addView(space(6));
+        Button rm = button("Remove the custom driver files", SURF3);
+        rm.setOnClickListener(v -> confirm("Remove all custom driver files?", "Remove", () -> { deleteTree(new File(root, "driver")); deleteTree(store); toast("Custom driver files removed"); show(5); }));
+        dd.addView(rm, new LinearLayout.LayoutParams(-1, dp(48)));
+        content.addView(dd);
+
+        LinearLayout br = card();
+        br.addView(header("Mesa Turnip builds (GitHub)"));
+        String chip = "";
+        try { chip = android.os.Build.SOC_MODEL == null ? "" : android.os.Build.SOC_MODEL; } catch (Exception ignored) { }
+        br.addView(text("Turnip builds for Adreno 8xx, including Adreno 840 (Snapdragon 8 Elite Gen 5, SM8850). Sources: "
+                + "The412Banner/Banners-Turnip (A8xx, Banners-AIO), K11MCH1/AdrenoToolsDrivers (turnip_a8xx) and "
+                + "StevenMXZ/Adreno-Tools-Drivers (Gen8). Your chip: " + (chip.isEmpty() ? "unknown" : chip) + ". "
+                + "Get downloads the zip; tap Use above to make it active.", 12, DIM, 400));
+        br.addView(space(8));
+        drvLoadList(false);
+        if (drvOffline) {
+            TextView off = text("Offline: showing the saved list. Downloads need a connection.", 12, WARN, 700);
+            off.setPadding(0, dp(4), 0, dp(6));
+            br.addView(off);
+        }
+        Button ref = button("Refresh the driver list", SURF3);
+        ref.setOnClickListener(v -> drvLoadList(true));
+        br.addView(ref, new LinearLayout.LayoutParams(-1, dp(46)));
+        JSONArray list = cachedArray("drivers.json");
+        if (list == null || list.length() == 0) {
+            br.addView(space(8));
+            br.addView(text(drvTried ? "No builds loaded yet. Tap Refresh to try again." : "Loading the build list…", 13, DIM, 500));
+        } else for (int i = 0; i < list.length(); i++) {
+            JSONObject d = list.optJSONObject(i);
+            if (d != null) br.addView(turnipRow(d));
+        }
+        content.addView(br);
+    }
+
     /* ------------------------------------------------------------ state */
     File keysFile() { return new File(getFilesDir(), "prod.keys"); }       /* internal storage: this app only */
     boolean gameInstalled() {
@@ -1096,11 +1614,18 @@ public class LauncherActivity extends Activity {
         Button b = new Button(this);
         b.setText(s);
         b.setAllCaps(false);
-        b.setTextColor(onColor(col));
+        /* skoped fork, contrast fix: the text colour follows the state. Enabled: dark on a light pill (for example the
+         * mint "Export save…" button), light on a dark pill. Disabled: pale text on a dark grey pill, never a light
+         * text on a light pill. */
+        b.setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled}, {}}, new int[]{DIS_TXT, onColor(col)}));
         b.setTextSize(15);
         b.setTypeface(Typeface.create("sans-serif", 700));
         b.setStateListAnimator(null);
-        b.setBackground(round(col, 27));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setGradientType(GradientDrawable.LINEAR_GRADIENT);
+        bg.setCornerRadius(dp(27));
+        bg.setColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled}, {}}, new int[]{DIS_BG, col}));
+        b.setBackground(bg);
         b.setPadding(dp(20), dp(6), dp(20), dp(6));
         b.setMinHeight(dp(50));
         press(b);
