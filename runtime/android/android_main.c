@@ -118,7 +118,9 @@ long long nvn_vk_window_presents(void);               /* nvn_vk_draw.c */
 int nvn_vk_first_prep(long long *done, long long *total);      /* nvn_vk_m4.c */
 void nvn_vk_first_prep_skip(void);                    /* nvn_vk_m4.c */
 static void JNICALL native_skip_prep(JNIEnv *env, jobject self) { (void)env; (void)self; nvn_vk_first_prep_skip(); }
-static void JNICALL native_hold(JNIEnv *env, jobject self, jboolean on) { (void)env; (void)self; display_menu_hold(on ? 1 : 0); }
+static int g_controls_hold;                            /* skoped fork: the game is held by a menu or the loading screen: hide the touch controls */
+static void controls_hidden_update(void) { android_controls_set_hidden(g_controls_hold || g_menu_open); }
+static void JNICALL native_hold(JNIEnv *env, jobject self, jboolean on) { (void)env; (void)self; g_controls_hold = on ? 1 : 0; display_menu_hold(on ? 1 : 0); controls_hidden_update(); }
 static void JNICALL native_quiesce(JNIEnv *env, jobject self) {
     (void)env; (void)self;
     printf("smo: leaving the game: waiting for any save in progress%c", 10);
@@ -145,7 +147,7 @@ void nvn_vk_present_info(int out[5]);                 /* nvn_vk_draw.c */
 /* 0.2.3, the in-game menu (GameActivity): graphics.ini was written, the keys that take effect at once are read again */
 /* without it the game counted as obscured while the menu has the focus and suspended itself (nnmisc.c oe_watch), so a
  * change of the upscaler could not be shown until the menu was closed */
-static void JNICALL native_menu_open(JNIEnv *env, jobject self, jboolean on) { (void)env; (void)self; g_menu_open = on ? 1 : 0; }
+static void JNICALL native_menu_open(JNIEnv *env, jobject self, jboolean on) { (void)env; (void)self; g_menu_open = on ? 1 : 0; controls_hidden_update(); }
 static void JNICALL native_reload_options(JNIEnv *env, jobject self) { (void)env; (void)self; gfx_options_reload_live(); }
 /* and what it shows: {the game's picture width, height, its size on the screen width, height, fps} */
 static void JNICALL native_menu_info(JNIEnv *env, jobject self, jintArray out) {

@@ -48,9 +48,12 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 public class LauncherActivity extends Activity {
-    static final int BG = 0xFF101318, CARD = 0xFF1B2029, CARD2 = 0xFF242A35, TEXT = 0xFFECEFF4, DIM = 0xFF9AA3B2,
-                     ACCENT = 0xFFE5393B, ACCENT2 = 0xFF3B82F6, OK = 0xFF34C77B, WARN = 0xFFF5A524;
-    static final int REQ_GAME = 1, REQ_DRIVER = 2, REQ_MOD = 3, REQ_KEYS = 4, REQ_PACKAGE = 5, REQ_SAVE_OUT = 6, REQ_SAVE_IN = 7, REQ_LOGS = 8, REQ_BENCH = 9;
+    static final int BG = 0xFF141016, CARD = 0xFF1E1820, CARD2 = 0xFF2E2633, TEXT = 0xFFF5E9EC, DIM = 0xFFC4B4BC,
+                     ACCENT = 0xFFFFB4AC, ACCENT2 = 0xFF9CD9C3, OK = 0xFF8FD9A8, WARN = 0xFFFFCF8A;
+    /* skoped fork, Material 3 Expressive tones: a warm coral primary on deep plum, mint and gold accents, tonal surfaces. */
+    static final int SURF2 = 0xFF241C28, SURF3 = 0xFF352A37, ON_ACCENT = 0xFF4E1215, PRIMARY_CONT = 0xFF8F2429,
+                     ON_PC = 0xFFFFDAD7, SEC_CONT = 0xFF5C4322, ON_SEC = 0xFFFFE2BD, DARK = 0xFF1B1216;
+    static final int REQ_GAME = 1, REQ_DRIVER = 2, REQ_MOD = 3, REQ_KEYS = 4, REQ_PACKAGE = 5, REQ_SAVE_OUT = 6, REQ_SAVE_IN = 7, REQ_LOGS = 8, REQ_BENCH = 9, REQ_MOD_FOLDER = 10;
     java.util.Map<String, byte[]> keys;                  /* the parsed prod.keys while an NSP / XCI import runs (the file stays in keysFile()) */
     static final String[] TABS = {"Game", "Graphics", "Controls", "Advanced", "Mods"};
 
@@ -75,27 +78,42 @@ public class LauncherActivity extends Activity {
         }
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
+        migrateExpressiveDefaults();
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(BG);
 
         LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.VERTICAL);
-        head.setPadding(dp(20), dp(18), dp(20), dp(6));
-        head.addView(text("Odyssey", 26, TEXT, true));
-        head.addView(text("Native Android port · beta " + appVersion() + " · your own game files", 13, DIM, false));
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(22), dp(22), dp(22), dp(6));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text("Odyssey", 36, TEXT, 900);
+        title.setLetterSpacing(-0.03f);
+        titles.addView(title);
+        titles.addView(text("Super Mario Odyssey on Android", 13, DIM, 500));
+        head.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView ver = text("beta " + appVersion(), 13, ON_SEC, 800);
+        ver.setPadding(dp(14), dp(7), dp(14), dp(7));
+        ver.setBackground(round(SEC_CONT, 18));
+        head.addView(ver);
         page.addView(head);
 
         HorizontalScrollView tabScroll = new HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
+        tabScroll.setClipToPadding(false);
         LinearLayout tabs = new LinearLayout(this);
-        tabs.setPadding(dp(14), dp(6), dp(14), dp(6));
+        tabs.setPadding(dp(16), dp(8), dp(16), dp(10));
         for (int i = 0; i < TABS.length; i++) {
             final int t = i;
-            TextView tv = text(TABS[i], 15, DIM, true);
-            tv.setPadding(dp(16), dp(9), dp(16), dp(9));
+            TextView tv = text(TABS[i], 14, DIM, 700);
+            tv.setPadding(dp(20), dp(11), dp(20), dp(11));
             tv.setOnClickListener(v -> show(t));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+            tlp.setMargins(0, 0, dp(8), 0);
+            tv.setLayoutParams(tlp);
             tabs.addView(tv);
             tabViews.add(tv);
         }
@@ -103,10 +121,11 @@ public class LauncherActivity extends Activity {
         page.addView(tabScroll);
 
         ScrollView sv = new ScrollView(this);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll = sv;
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(8), dp(16), dp(24));
+        content.setPadding(dp(16), dp(6), dp(16), dp(32));
         sv.addView(content);
         page.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
         page.setOnApplyWindowInsetsListener((v, in) -> {      /* Android 15 draws apps under the system bars: keep clear of them */
@@ -146,13 +165,26 @@ public class LauncherActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); }
     @Override protected void onResume() { super.onResume(); benchFinish(); if (content != null) show(tab); }
 
+    /* skoped fork, one-time migration: Android used to default CPU boost to "on" (Always), the warmest setting. That made
+     * the phone hot and then Android slowed the whole phone down (upstream issue 23). An existing graphics.ini that still
+     * has the old default is moved to "auto" once; a later choice of "Always" by the player is kept. */
+    void migrateExpressiveDefaults() {
+        File marker = new File(config, ".m3_defaults");
+        if (marker.exists()) return;
+        Ini g = new Ini(new File(config, "graphics.ini"));
+        if ("on".equalsIgnoreCase(g.get("boost", null))) g.set("boost", "auto");
+        try (OutputStream o = new FileOutputStream(marker)) { o.write("1\n".getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) { }
+    }
+
     void show(int t) {
         final int keep = t == tab && scroll != null ? scroll.getScrollY() : 0;      /* a setting changed: stay where the user was */
+        final boolean changed = t != tab;
         tab = t;
         for (int i = 0; i < tabViews.size(); i++) {
             TextView tv = tabViews.get(i);
-            tv.setTextColor(i == t ? TEXT : DIM);
-            tv.setBackground(i == t ? round(CARD2, 18) : null);
+            boolean on = i == t;
+            tv.setTextColor(on ? ON_ACCENT : DIM);
+            tv.setBackground(on ? round(ACCENT, 22) : round(CARD, 22));
         }
         content.removeAllViews();
         switch (t) {
@@ -162,54 +194,119 @@ public class LauncherActivity extends Activity {
             case 3: advancedPage(); break;
             default: modsPage(); break;
         }
+        if (changed && content != null) {                    /* M3 Expressive motion: the page rises and fades in */
+            content.setAlpha(0f);
+            content.setTranslationY(dp(18));
+            content.animate().alpha(1f).translationY(0f).setDuration(220)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+        }
         if (keep > 0 && scroll != null) scroll.post(() -> scroll.scrollTo(0, keep));
     }
 
     /* ------------------------------------------------------------ pages */
+    View chip(String label, String value, int col) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(14), dp(10), dp(14), dp(11));
+        c.setBackground(round(0x33FFFFFF, 20));
+        c.addView(text(label, 11, DIM, 600));
+        c.addView(text(value, 14, col, 700));
+        return c;
+    }
+    LinearLayout.LayoutParams chipLp(boolean left) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        if (left) lp.setMargins(0, 0, dp(5), 0); else lp.setMargins(dp(5), 0, 0, 0);
+        return lp;
+    }
+    View stepHeader(String num, String title, String state, int col) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(4), 0, dp(8));
+        TextView n = text(num, 16, ON_ACCENT, 900);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(ACCENT);
+        g.setShape(GradientDrawable.OVAL);
+        n.setBackground(g);
+        n.setGravity(Gravity.CENTER);
+        r.addView(n, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView t = text(title, 17, TEXT, 800);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
+        tlp.setMargins(dp(12), 0, dp(8), 0);
+        r.addView(t, tlp);
+        TextView st = text(state, 12, col, 800);
+        st.setPadding(dp(10), dp(5), dp(10), dp(5));
+        st.setBackground(round(SURF3, 14));
+        r.addView(st);
+        return r;
+    }
+
     void gamePage() {
         boolean have = gameInstalled();
-        LinearLayout card = card();
-        card.addView(text("Super Mario Odyssey", 20, TEXT, true));
-        card.addView(text("Version 1.0.0 · recompiled for this phone", 13, DIM, false));
-        card.addView(space(12));
-        card.addView(statusLine("Game files", have ? "installed" : "missing", have ? OK : WARN));
-        card.addView(statusLine("Graphics driver", driverStatus(), DIM));
         Ini g = new Ini(new File(config, "graphics.ini"));
-        {   int cap = Math.round(parse(g.get("fps_cap", "60"), 60f));
-            boolean st = "on".equalsIgnoreCase(g.get("steady_speed", "off"));
-            card.addView(statusLine("FPS limit", cap >= 60 || cap <= 0 ? "none (60)" : cap + (st ? " fps, normal speed" : " fps, slow motion: turn on Steady game speed"), cap > 0 && cap < 60 && !st ? WARN : DIM));
-        }
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(dp(22), dp(22), dp(22), dp(22));
+        GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF3E2431, 0xFF231B2B});
+        hg.setCornerRadius(dp(32));
+        hero.setBackground(hg);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+        hlp.setMargins(0, dp(6), 0, dp(14));
+        hero.setLayoutParams(hlp);
+        hero.addView(text("Super Mario Odyssey", 27, TEXT, 900));
+        hero.addView(text("Version 1.0.0 · recompiled for your phone", 13, DIM, 500));
+        hero.addView(space(16));
+        int cap = Math.round(parse(g.get("fps_cap", "60"), 60f));
+        boolean st = "on".equalsIgnoreCase(g.get("steady_speed", "off")) || "on".equalsIgnoreCase(g.get("frame_generation", "off"));
+        String capTxt = cap >= 60 || cap <= 0 ? "60 fps" : cap + " fps" + (st ? "" : " · slow motion");
         String rsv = g.get("resolution_scale", "1.00");
-        card.addView(statusLine("Resolution", "auto".equalsIgnoreCase(rsv) ? ("handheld".equalsIgnoreCase(g.get("console_mode", "docked")) ? "1280x720 (console)" : "1920x1080 (console)") : Math.round(parse(rsv, 1f) * 100) + "% of the game's size", DIM));
-        card.addView(space(16));
-        Button play = button(have ? "▶  Play" : "Import game files first", have ? ACCENT : CARD2);
-        play.setTextSize(18);
+        String resTxt = "auto".equalsIgnoreCase(rsv) ? ("handheld".equalsIgnoreCase(g.get("console_mode", "docked")) ? "1280×720" : "1920×1080") : Math.round(parse(rsv, 1f) * 100) + "%";
+        String boost = g.get("boost", "auto");
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.addView(chip("Game files", have ? "Installed" : "Missing", have ? OK : WARN), chipLp(true));
+        row1.addView(chip("Graphics driver", driverStatus(), ACCENT2), chipLp(false));
+        hero.addView(row1);
+        hero.addView(space(8));
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.addView(chip("FPS limit", capTxt, cap > 0 && cap < 60 && !st ? WARN : TEXT), chipLp(true));
+        row2.addView(chip("CPU boost", "auto".equalsIgnoreCase(boost) ? "Auto" : "on".equalsIgnoreCase(boost) ? "Always" : "Off", "off".equalsIgnoreCase(boost) ? OK : ACCENT2), chipLp(false));
+        hero.addView(row2);
+        hero.addView(space(18));
+        Button play = button(have ? "▶  Play" : "Import game files first", have ? ACCENT : SURF3);
+        play.setTextSize(19);
+        play.setTypeface(Typeface.create("sans-serif", 800));
         play.setEnabled(have);
+        if (!have) play.setTextColor(DIM);
         play.setOnClickListener(v -> { if (archOk()) vulkanOk(() -> startActivity(new Intent(this, GameActivity.class))); });
-        card.addView(play, new LinearLayout.LayoutParams(-1, dp(56)));
-        content.addView(card);
+        hero.addView(play, new LinearLayout.LayoutParams(-1, dp(68)));
+        TextView hint = text(have ? "Resolution " + resTxt + " · More options in the Graphics tab" : "Add your own game files below to start.", 12, DIM, 500);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(10), 0, 0);
+        hero.addView(hint);
+        content.addView(hero);
 
         LinearLayout imp = card();
-        imp.addView(header("Game files"));
-        imp.addView(text("From YOUR copy of the game: the prod.keys dumped from your own console, then an NSP or XCI of "
+        imp.addView(header("Your game files"));
+        imp.addView(text("Use your own copy of the game: the prod.keys dumped from your own console, then an NSP or XCI of "
                 + "version 1.0.0 (the base game, no update). The keys stay in this app's private storage (no other app can "
                 + "read them) until you remove them; the game files are unpacked into this app's own folder. Nothing is sent "
-                + "anywhere.", 13, DIM, false));
-        imp.addView(space(8));
+                + "anywhere.", 13, DIM, 400));
+        imp.addView(space(10));
         boolean haveKeys = keysFile().exists();
-        imp.addView(statusLine("1. prod.keys", haveKeys ? "imported" : "not imported", haveKeys ? OK : WARN));
-        Button kb = button(haveKeys ? "Import prod.keys again…" : "Import prod.keys…", haveKeys ? CARD2 : ACCENT2);
+        imp.addView(stepHeader("1", "prod.keys", haveKeys ? "Imported" : "Needed", haveKeys ? OK : WARN));
+        Button kb = button(haveKeys ? "Import prod.keys again…" : "Import prod.keys…", haveKeys ? SURF3 : ACCENT2);
         kb.setOnClickListener(v -> startActivityForResult(openAny(), REQ_KEYS));
-        imp.addView(kb, new LinearLayout.LayoutParams(-1, dp(48)));
+        imp.addView(kb, new LinearLayout.LayoutParams(-1, dp(54)));
         if (haveKeys) {
             imp.addView(space(6));
-            Button rk = button("Remove the keys", CARD2);
+            Button rk = button("Remove the keys", SURF3);
             rk.setOnClickListener(v -> confirm("Remove the prod.keys from this app?", "Remove", () -> { keysFile().delete(); toast("Keys removed"); show(0); }));
-            imp.addView(rk, new LinearLayout.LayoutParams(-1, dp(48)));
+            imp.addView(rk, new LinearLayout.LayoutParams(-1, dp(54)));
         }
-        imp.addView(space(10));
-        imp.addView(statusLine("2. The game", have ? "installed" : "not installed", have ? OK : WARN));
-        Button nsp = button("Import from NSP / XCI…", haveKeys ? ACCENT2 : CARD2);
+        imp.addView(space(16));
+        imp.addView(stepHeader("2", "The game", have ? "Installed" : "Not installed", have ? OK : WARN));
+        Button nsp = button("Import from NSP / XCI…", haveKeys ? ACCENT2 : SURF3);
         nsp.setOnClickListener(v -> {
             if (!keysFile().exists()) {
                 new AlertDialog.Builder(this).setTitle("prod.keys first").setMessage("The game's files are encrypted: import the "
@@ -218,15 +315,16 @@ public class LauncherActivity extends Activity {
             }
             startActivityForResult(openAny(), REQ_PACKAGE);
         });
-        imp.addView(nsp, new LinearLayout.LayoutParams(-1, dp(48)));
+        imp.addView(nsp, new LinearLayout.LayoutParams(-1, dp(54)));
         imp.addView(space(6));
-        imp.addView(text("Or a folder the PC tools made (it holds romfs/ and dump/):", 12, DIM, false));
+        imp.addView(text("Or a folder the PC tools made (it holds romfs/ and dump/):", 12, DIM, 400));
         imp.addView(space(4));
-        Button pick = button("Import from a folder…", CARD2);
+        Button pick = button("Import from a folder…", SURF3);
         pick.setOnClickListener(v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_GAME));
-        imp.addView(pick, new LinearLayout.LayoutParams(-1, dp(48)));
-        imp.addView(space(6));
-        imp.addView(text("Folder: " + root.getAbsolutePath(), 11, DIM, false));
+        imp.addView(pick, new LinearLayout.LayoutParams(-1, dp(54)));
+        TextView path = text("Folder: " + root.getAbsolutePath(), 11, DIM, 400);
+        path.setPadding(0, dp(10), 0, 0);
+        imp.addView(path);
         content.addView(imp);
 
         LinearLayout sv = card();
@@ -238,10 +336,11 @@ public class LauncherActivity extends Activity {
                 + new java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(new java.util.Date(last)), files.length == 0 ? DIM : OK));
         sv.addView(text("Export makes a .zip of your save to keep or move to another phone. Import replaces the save "
                 + "with one from a .zip (from this app, or the save folder of the game from elsewhere); the current save is "
-                + "kept as a backup in userdata/.", 12, DIM, false));
-        sv.addView(space(8));
+                + "kept as a backup in userdata/.", 12, DIM, 400));
+        sv.addView(space(10));
         Button ex = button("Export save…", ACCENT2);
         ex.setEnabled(files.length > 0);
+        if (files.length == 0) ex.setTextColor(DIM);
         ex.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -249,9 +348,9 @@ public class LauncherActivity extends Activity {
             i.putExtra(Intent.EXTRA_TITLE, "odyssey-save-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.ROOT).format(new java.util.Date()) + ".zip");
             startActivityForResult(i, REQ_SAVE_OUT);
         });
-        sv.addView(ex, new LinearLayout.LayoutParams(-1, dp(48)));
+        sv.addView(ex, new LinearLayout.LayoutParams(-1, dp(54)));
         sv.addView(space(6));
-        Button in = button("Import save…", CARD2);
+        Button in = button("Import save…", SURF3);
         in.setOnClickListener(v -> {
             if (gameRunning()) { gameRunningDialog(); return; }
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -259,7 +358,7 @@ public class LauncherActivity extends Activity {
             i.setType("application/zip");
             startActivityForResult(i, REQ_SAVE_IN);
         });
-        sv.addView(in, new LinearLayout.LayoutParams(-1, dp(48)));
+        sv.addView(in, new LinearLayout.LayoutParams(-1, dp(54)));
         content.addView(sv);
     }
 
@@ -282,10 +381,11 @@ public class LauncherActivity extends Activity {
                 + "Auto: on only while your phone cannot hold 60 but can keep up with it, off again when it cannot. Can also be switched in the in-game menu."));
         c.addView(choice(g, "frame_generation_quality", "Frame generation quality", new String[]{"high", "fast"}, new String[]{"High", "Fast"}, "high",
                 "Fast: for slower GPUs. Made frames follow only the camera, so characters and moving objects look like 30 in them."));
-        c.addView(choice(g, "boost", "CPU boost", new String[]{"auto", "on", "off"}, new String[]{"Auto", "Always", "Off"}, "on",
-                "Keeps the phone's CPU clocks up so heavy scenes hold the frame rate. Always: the most fps, the warmest, the most battery. "
-                + "Auto: only while frames are late. Off: cooler and longer battery life, fewer fps in heavy scenes."));
-        if (!"off".equalsIgnoreCase(g.get("boost", "on"))) {      /* 0.4: the warning while boost is on (the page is built again at each choice) */
+        c.addView(choice(g, "boost", "CPU boost", new String[]{"auto", "on", "off"}, new String[]{"Auto", "Always", "Off"}, "auto",
+                "Keeps the phone's CPU clocks up so heavy scenes hold the frame rate. Auto (the new default): only while frames are late, "
+                + "and it pauses by itself when the phone gets warm. Always: the most fps, the warmest, the most battery. "
+                + "Off: cooler and longer battery life, fewer fps in heavy scenes."));
+        if (!"off".equalsIgnoreCase(g.get("boost", "auto"))) {      /* 0.4: the warning while boost is on (the page is built again at each choice) */
             TextView bw = text("⚠ CPU boost raises the frame rate, but your phone gets warmer and the battery drains faster while it is on. "
                     + "If it does not give you a noticeable boost on your phone, it might not be worth turning on.", 12, WARN, true);
             bw.setPadding(0, dp(2), 0, dp(6));
@@ -366,7 +466,7 @@ public class LauncherActivity extends Activity {
         d.addView(toggle(g, "overlay_driver", "Graphics driver", "on", "off", "off", null));
         d.addView(slider(g, "fps_size", "Overlay size", 50, 200, 10, 100, "%", 1f, null));
         content.addView(d);
-        content.addView(note("Changes apply the next time the game starts."));
+        content.addView(note("Changes apply the next time the game starts. CPU boost now pauses by itself when the phone gets warm."));
     }
 
     void controlsPage() {
@@ -570,25 +670,90 @@ public class LauncherActivity extends Activity {
         content.addView(r);
     }
 
+    /* skoped fork: one installed mod: name, size, on/off switch and a remove button. */
+    View modRow(Ini m, File dir) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(10), dp(10));
+        row.setBackground(round(SURF3, 20));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.setMargins(0, dp(4), 0, dp(4));
+        row.setLayoutParams(rlp);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(text(dir.getName(), 15, TEXT, 700));
+        File[] files = listFiles(dir);
+        long bytes = 0;
+        for (File f : files) bytes += f.length();
+        texts.addView(text(files.length + " files · " + (bytes / 1024) + " KB", 11, DIM, 400));
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        Switch s = new Switch(this);
+        s.setChecked(!"off".equalsIgnoreCase(m.get(dir.getName(), "on")));
+        styleSwitch(s, getResources().getDisplayMetrics().density);
+        s.setOnCheckedChangeListener((x, on) -> { m.set(dir.getName(), on ? "on" : "off"); toast(dir.getName() + (on ? " on" : " off")); });
+        row.addView(s);
+        TextView rm = text("Remove", 12, 0xFFFFDAD6, 800);
+        rm.setPadding(dp(12), dp(8), dp(12), dp(8));
+        rm.setBackground(round(0xFF6B2B30, 16));
+        press(rm);
+        rm.setOnClickListener(v -> confirm("Remove the mod \"" + dir.getName() + "\"?", "Remove", () -> { deleteTree(dir); m.remove(dir.getName()); toast("Mod removed"); show(4); }));
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, -2);
+        mlp.setMargins(dp(8), 0, 0, 0);
+        row.addView(rm, mlp);
+        return row;
+    }
+
     void modsPage() {
         File mods = new File(root, "mods");
         mods.mkdirs();
         Ini m = new Ini(new File(config, "mods.ini"));
         LinearLayout c = card();
         c.addView(header("Mods"));
-        c.addView(text("A mod is a folder of files that replace the game's own (romfs/...). Mods higher in the list win "
-                + "when two change the same file.", 13, DIM, false));
-        c.addView(space(8));
+        c.addView(text("A mod is a folder or .zip of files that replace the game's own (for example romfs/…). Turn one off to "
+                + "keep it without loading it. When two mods change the same file, the first by name wins. Mods are read when "
+                + "the game starts.", 13, DIM, 400));
+        c.addView(space(12));
         File[] list = mods.listFiles(File::isDirectory);
-        if (list != null) java.util.Arrays.sort(list);          /* the order the game looks at them in (nnfs.c mods_load) */
-        if (list == null || list.length == 0) c.addView(text("No mods installed.", 14, DIM, false));
-        else for (File f : list) c.addView(toggle(m, f.getName(), f.getName(), "on", "off", "on", null));
-        c.addView(space(10));
-        Button imp = button("Install a mod (.zip)…", CARD2);
-        imp.setOnClickListener(v -> { Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("application/zip"); startActivityForResult(i, REQ_MOD); });
-        c.addView(imp, new LinearLayout.LayoutParams(-1, dp(48)));
+        if (list != null) {                                /* skip a half-finished install folder */
+            List<File> dirs = new ArrayList<>();
+            for (File f : list) if (!f.getName().startsWith(".install-")) dirs.add(f);
+            list = dirs.toArray(new File[0]);
+            java.util.Arrays.sort(list);                    /* the order the game looks at them in (nnfs.c mods_load) */
+        }
+        if (list == null || list.length == 0) {
+            TextView none = text("No mods installed yet.", 14, DIM, 500);
+            none.setPadding(0, dp(6), 0, dp(10));
+            c.addView(none);
+        } else for (File f : list) c.addView(modRow(m, f));
+        c.addView(space(12));
+        Button file = button("Add a mod file (.zip)…", ACCENT2);
+        file.setOnClickListener(v -> {
+            if (gameRunning()) { gameRunningDialog(); return; }
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
+            startActivityForResult(i, REQ_MOD);
+        });
+        c.addView(file, new LinearLayout.LayoutParams(-1, dp(54)));
+        c.addView(space(6));
+        Button folder = button("Add a mod folder…", SURF3);
+        folder.setOnClickListener(v -> {
+            if (gameRunning()) { gameRunningDialog(); return; }
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_MOD_FOLDER);
+        });
+        c.addView(folder, new LinearLayout.LayoutParams(-1, dp(54)));
         content.addView(c);
-        content.addView(note("Mods: " + mods.getAbsolutePath()));
+        LinearLayout p = card();
+        p.addView(header("Mod folder"));
+        TextView path = text(mods.getAbsolutePath(), 13, TEXT, 600);
+        path.setTextIsSelectable(true);
+        p.addView(path);
+        p.addView(space(6));
+        p.addView(text("Installed mods live in this folder, one folder per mod. A mod .zip may hold a single top folder "
+                + "(for example MyMod/romfs/…) and it is flattened when installed.", 12, DIM, 400));
+        content.addView(p);
     }
 
     /* ------------------------------------------------------------ importing */
@@ -616,7 +781,8 @@ public class LauncherActivity extends Activity {
         }
         else if (req == REQ_GAME) importGame(u);
         else if (req == REQ_DRIVER) background("Installing the driver…", () -> unzip(u, new File(root, "driver"), true), () -> show(3));
-        else if (req == REQ_MOD) background("Installing the mod…", () -> unzip(u, new File(new File(root, "mods"), modName(u)), true), () -> show(4));
+        else if (req == REQ_MOD) background("Installing the mod…", () -> installModZip(u, modName(u)), () -> show(4));
+        else if (req == REQ_MOD_FOLDER) background("Installing the mod folder…", () -> installModFolder(u), () -> show(4));
         else if (req == REQ_SAVE_OUT) background("Exporting the save…", () -> exportSave(u), () -> toast("Save exported"));
         else if (req == REQ_LOGS) background("Exporting the logs…", () -> exportLogs(u), () -> toast("Logs exported"));
         else if (req == REQ_BENCH) background("Exporting the benchmark result…", () -> exportBench(u), () -> toast("Benchmark result exported"));
@@ -734,6 +900,48 @@ public class LauncherActivity extends Activity {
         deleteTree(tmp);
     }
 
+    /* skoped fork, mods: install a mod .zip as mods/<name>/. A zip with one top folder (MyMod/romfs/...) is flattened, so
+     * the files sit at mods/<name>/romfs/... as nnfs.c mods_load expects. */
+    void installModZip(Uri zip, String name) throws Exception {
+        File mods = new File(root, "mods");
+        File tmp = new File(mods, ".install-" + System.currentTimeMillis());
+        unzip(zip, tmp, true);
+        File top = tmp;
+        for (File[] k; (k = top.listFiles()) != null && k.length == 1 && k[0].isDirectory(); ) top = k[0];
+        File dest = new File(mods, name);
+        deleteTree(dest);
+        if (!top.renameTo(dest)) { copyDir(top, dest); deleteTree(tmp); }
+    }
+    void installModFolder(Uri tree) throws Exception {
+        String doc = DocumentsContract.getTreeDocumentId(tree);
+        String raw = doc.substring(doc.lastIndexOf('/') + 1).replaceAll("[^A-Za-z0-9 _.-]", "_");
+        if (raw.isEmpty()) raw = "mod";
+        File dest = new File(new File(root, "mods"), raw);
+        deleteTree(dest);
+        dest.mkdirs();
+        copyTreeAll(tree, doc, dest, 0);
+    }
+    void copyDir(File src, File dest) throws Exception {
+        File[] k = src.listFiles();
+        if (k == null) return;
+        dest.mkdirs();
+        for (File f : k) if (f.isDirectory()) copyDir(f, new File(dest, f.getName())); else copyFile(f, new File(dest, f.getName()));
+    }
+    void copyTreeAll(Uri tree, String docId, File dest, int depth) throws Exception {
+        Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+        try (android.database.Cursor cur = getContentResolver().query(kids, new String[]{
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
+            while (cur != null && cur.moveToNext()) {
+                String id = cur.getString(0), name = cur.getString(1), mime = cur.getString(2);
+                File out = new File(dest, name);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) { out.mkdirs(); copyTreeAll(tree, id, out, depth + 1); }
+                else try (InputStream in = getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id));
+                          OutputStream os = new FileOutputStream(out)) { pipe(in, os); }
+            }
+        }
+    }
+
     Intent openAny() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -834,49 +1042,131 @@ public class LauncherActivity extends Activity {
         return n.equals("none") || sys ? "phone's own" : n;
     }
 
-    /* ------------------------------------------------------------ settings widgets */
+    /* ------------------------------------------------------------ small views: Material 3 Expressive */
+    /* M3 Expressive press: a button shrinks a little and springs back. */
+    void press(View v) {
+        v.setOnTouchListener((x, e) -> {
+            if (!x.isEnabled()) return false;
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                x.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start();
+            } else if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP || e.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL) {
+                x.animate().scaleX(1f).scaleY(1f).setDuration(190)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(2.5f)).start();
+            }
+            return false;
+        });
+    }
+    static int onColor(int bg) {
+        double lum = 0.299 * Color.red(bg) + 0.587 * Color.green(bg) + 0.114 * Color.blue(bg);
+        return lum > 140 ? DARK : TEXT;
+    }
+    LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(22), dp(20), dp(22), dp(20));
+        c.setBackground(round(CARD, 30));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(6), 0, dp(14));
+        c.setLayoutParams(lp);
+        return c;
+    }
+    TextView header(String s) { TextView t = text(s.toUpperCase(), 12, ACCENT, 800); t.setLetterSpacing(0.12f); t.setPadding(0, 0, 0, dp(8)); return t; }
+    TextView note(String s) { TextView t = text(s, 12, DIM, 500); t.setPadding(dp(6), dp(8), dp(6), dp(6)); return t; }
+    View statusLine(String k, String v, int col) {
+        LinearLayout r = new LinearLayout(this);
+        r.setPadding(0, dp(5), 0, dp(5));
+        r.addView(text(k, 14, DIM, 500), new LinearLayout.LayoutParams(0, -2, 1));
+        r.addView(text(v, 14, col, 700));
+        return r;
+    }
+    /* The manifest's versionName (bumped for every build handed out; CHANGELOG.md): on the launcher and in exported logs. */
+    String appVersion() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
+    }
+    TextView text(String s, int sp, int col, boolean bold) { return text(s, sp, col, bold ? 700 : 400); }
+    TextView text(String s, int sp, int col, int weight) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(col);
+        t.setTypeface(Typeface.create("sans-serif", weight));
+        return t;
+    }
+    Button button(String s, int col) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setAllCaps(false);
+        b.setTextColor(onColor(col));
+        b.setTextSize(15);
+        b.setTypeface(Typeface.create("sans-serif", 700));
+        b.setStateListAnimator(null);
+        b.setBackground(round(col, 27));
+        b.setPadding(dp(20), dp(6), dp(20), dp(6));
+        b.setMinHeight(dp(50));
+        press(b);
+        return b;
+    }
+    View space(int h) { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(1, dp(h))); return v; }
+    GradientDrawable round(int col, int r) { GradientDrawable g = new GradientDrawable(); g.setColor(col); g.setCornerRadius(dp(r)); return g; }
+    /* M3 Expressive "connected button group": pill segments, the chosen one filled with the primary tone. */
     View choice(Ini ini, String key, String label, String[] vals, String[] names, String def, String help) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(10), 0, dp(4));
-        row.addView(text(label, 15, TEXT, false));
+        row.setPadding(0, dp(12), 0, dp(6));
+        row.addView(text(label, 15, TEXT, 700));
         LinearLayout seg = new LinearLayout(this);
-        seg.setPadding(0, dp(6), 0, 0);
+        seg.setPadding(0, dp(8), 0, 0);
         String cur = ini.get(key, def);
         boolean known = false;
         for (String v : vals) known |= v.equalsIgnoreCase(cur);
         if (!known && key.equals("diagnostics")) cur = def;      /* a value from an older version (diagnostics = auto) */
         for (int i = 0; i < vals.length; i++) {
             final String v = vals[i];
-            TextView b = text(names[i], 13, v.equalsIgnoreCase(cur) ? Color.WHITE : DIM, true);
+            boolean on = v.equalsIgnoreCase(cur);
+            TextView b = text(names[i], 13, on ? ON_ACCENT : TEXT, 700);
             b.setGravity(Gravity.CENTER);
-            b.setPadding(dp(10), dp(8), dp(10), dp(8));
-            b.setBackground(round(v.equalsIgnoreCase(cur) ? ACCENT2 : CARD2, 10));
+            b.setPadding(dp(8), dp(12), dp(8), dp(12));
+            b.setBackground(round(on ? ACCENT : SURF3, 19));
             b.setOnClickListener(x -> { ini.set(key, v); show(tab); });
+            press(b);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(i == 0 ? 0 : dp(4), 0, 0, 0);
+            lp.setMargins(i == 0 ? 0 : dp(5), 0, 0, 0);
             seg.addView(b, lp);
         }
         row.addView(seg);
-        if (help != null) row.addView(text(help, 12, DIM, false));
+        if (help != null) {
+            TextView h = text(help, 12, DIM, 400);
+            h.setPadding(0, dp(7), 0, 0);
+            h.setLineSpacing(dp(2), 1f);
+            row.addView(h);
+        }
         return row;
     }
 
     View slider(Ini ini, String key, String label, int min, int max, int step, int defPct, String unit, float scale, String help) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(10), 0, dp(4));
+        row.setPadding(0, dp(12), 0, dp(6));
         int cur = Math.round(parse(ini.get(key, String.valueOf(defPct * scale)), defPct * scale) / scale);
         cur = Math.max(min, Math.min(max, cur));
-        TextView title = text(label + ": " + cur + unit, 15, TEXT, false);
-        row.addView(title);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(text(label, 15, TEXT, 700), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView val = text(cur + unit, 13, ON_PC, 800);
+        val.setPadding(dp(11), dp(5), dp(11), dp(5));
+        val.setBackground(round(PRIMARY_CONT, 14));
+        head.addView(val);
+        row.addView(head);
         SeekBar sb = new SeekBar(this);
         sb.setMax((max - min) / step);
         sb.setProgress((cur - min) / step);
-        sb.setProgressTintList(ColorStateList.valueOf(ACCENT2));
-        sb.setThumbTintList(ColorStateList.valueOf(ACCENT2));
+        sb.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        sb.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        sb.setProgressBackgroundTintList(ColorStateList.valueOf(SURF3));
+        sb.setSplitTrack(false);
+        sb.setPadding(dp(4), dp(8), dp(4), dp(8));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s, int p, boolean u) { title.setText(label + ": " + (min + p * step) + unit); }
+            public void onProgressChanged(SeekBar s, int p, boolean u) { val.setText((min + p * step) + unit); }
             public void onStartTrackingTouch(SeekBar s) { }
             public void onStopTrackingTouch(SeekBar s) {
                 float v = (min + s.getProgress() * step) * scale;
@@ -885,41 +1175,56 @@ public class LauncherActivity extends Activity {
             }
         });
         row.addView(sb);
-        if (help != null) row.addView(text(help, 12, DIM, false));
+        if (help != null) {
+            TextView h = text(help, 12, DIM, 400);
+            h.setPadding(0, dp(4), 0, 0);
+            h.setLineSpacing(dp(2), 1f);
+            row.addView(h);
+        }
         return row;
     }
 
     View toggle(Ini ini, String key, String label, String on, String off, String def, String help) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(8), 0, dp(4));
+        row.setPadding(0, dp(10), 0, dp(6));
         Switch s = new Switch(this);
         s.setText(label);
         s.setTextColor(TEXT);
         s.setTextSize(15);
+        s.setTypeface(Typeface.create("sans-serif", 600));
         s.setChecked(on.equalsIgnoreCase(ini.get(key, def)));
         styleSwitch(s, getResources().getDisplayMetrics().density);
-        s.setOnCheckedChangeListener((x, c) -> { ini.set(key, c ? on : off); fpsWarnUpdate(ini); });
+        s.setOnCheckedChangeListener((x, c) -> {
+            ini.set(key, c ? on : off);
+            fpsWarnUpdate(ini);
+            if ("boost".equals(key) || "widescreen".equals(key)) show(tab);     /* the note under the choice follows the switch */
+        });
         row.addView(s);
-        if (help != null) row.addView(text(help, 12, DIM, false));
+        if (help != null) {
+            TextView h = text(help, 12, DIM, 400);
+            h.setPadding(0, dp(2), 0, 0);
+            h.setLineSpacing(dp(2), 1f);
+            row.addView(h);
+        }
         return row;
     }
 
     /* 0.2.8: a switch shows its state by its track: the accent colour when on, dark grey when off (one colour for both looked
      * the same either way); the thumb is white when on, light grey when off. Used by the in-game menu too. */
     static ColorStateList switchTrack() {
-        return new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{ACCENT2, 0xFF3A404C});
+        return new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{ACCENT, 0xFF4A3D4A});
     }
     static ColorStateList switchThumb() {
-        return new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{Color.WHITE, 0xFFB4BAC6});
+        return new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{DARK, 0xFFB9A9B2});
     }
     /* The theme's track is drawn see-through, so the colour came out dull: a solid rounded bar of our own instead, tinted by state. */
     static void styleSwitch(Switch s, float density) {
         GradientDrawable t = new GradientDrawable();
         t.setShape(GradientDrawable.RECTANGLE);
         t.setColor(Color.WHITE);
-        t.setCornerRadius(12 * density);
-        t.setSize(Math.round(46 * density), Math.round(24 * density));
+        t.setCornerRadius(14 * density);
+        t.setSize(Math.round(50 * density), Math.round(28 * density));
         s.setTrackDrawable(t);
         s.setTrackTintList(switchTrack());
         s.setTrackTintMode(android.graphics.PorterDuff.Mode.SRC_IN);
@@ -934,49 +1239,6 @@ public class LauncherActivity extends Activity {
         fpsWarn.setVisibility(cap > 0 && cap < 59.5f && !st ? View.VISIBLE : View.GONE);
     }
 
-    /* ------------------------------------------------------------ small views */
-    LinearLayout card() {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(18), dp(16), dp(18), dp(16));
-        c.setBackground(round(CARD, 16));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, dp(6), 0, dp(10));
-        c.setLayoutParams(lp);
-        return c;
-    }
-    TextView header(String s) { TextView t = text(s.toUpperCase(), 12, ACCENT2, true); t.setLetterSpacing(0.08f); t.setPadding(0, 0, 0, dp(4)); return t; }
-    TextView note(String s) { TextView t = text(s, 12, DIM, false); t.setPadding(dp(4), dp(4), dp(4), dp(4)); return t; }
-    View statusLine(String k, String v, int col) {
-        LinearLayout r = new LinearLayout(this);
-        r.setPadding(0, dp(3), 0, dp(3));
-        r.addView(text(k, 14, DIM, false), new LinearLayout.LayoutParams(0, -2, 1));
-        r.addView(text(v, 14, col, true));
-        return r;
-    }
-    /* The manifest's versionName (bumped for every build handed out; CHANGELOG.md): on the launcher and in exported logs. */
-    String appVersion() {
-        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
-    }
-    TextView text(String s, int sp, int col, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(sp);
-        t.setTextColor(col);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        return t;
-    }
-    Button button(String s, int col) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(15);
-        b.setBackground(round(col, 14));
-        return b;
-    }
-    View space(int h) { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(1, dp(h))); return v; }
-    GradientDrawable round(int col, int r) { GradientDrawable g = new GradientDrawable(); g.setColor(col); g.setCornerRadius(dp(r)); return g; }
     static String size(int w, int h, float k) { return Math.round(w * k) + "x" + Math.round(h * k); }
     int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
     void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }

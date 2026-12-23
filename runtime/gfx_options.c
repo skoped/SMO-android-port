@@ -18,7 +18,7 @@
 #ifdef __ANDROID__
 #define DEF_VSYNC "mailbox"
 #define DEF_SCALE "1.00"
-#define DEF_BOOST "on"
+#define DEF_BOOST "auto"      /* skoped fork: was "on" (Always); Auto spins only while frames are late, so a cool phone stays cool in menus and light scenes */
 #define DEF_AA "fxaa"
 #define DEF_SHARPEN "75"
 #else
@@ -259,7 +259,7 @@ static void opt_load(void) {
     o->widescreen = 1;      /* 0.5.5: on by default (smo_widescreen.c); graphics.ini widescreen = off turns it off */
     o->width = 1280; o->height = 720; o->scale = 0.0f; o->window_mode = 3; o->fps_counter = 1; o->dynres = 1; o->boost = 1; o->diag_off = 1; o->fsr_sharp = 0.9f; o->gsr_sharp = 0.5f; o->fps_size = 1.0f;
 #ifdef __ANDROID__
-    o->present = 3; o->scale = 1.0f; o->boost = 2; o->fxaa = 1; o->sharpen = 0.75f;      /* as DEF_* above: a file without these keys */
+    o->present = 3; o->scale = 1.0f; o->boost = 1; o->fxaa = 1; o->sharpen = 0.75f;      /* as DEF_* above: a file without these keys (boost 1 = auto, the cooler default) */
 #endif
     opt_path(o->path);
     FILE *f = fopen(o->path, "rb");

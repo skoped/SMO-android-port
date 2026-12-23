@@ -30,13 +30,13 @@ public class LayoutEditorActivity extends Activity {
     /* The layout as made: the same table as k_buttons and k_stick in nnpad_android.c (keep the two in step). */
     static final String[] KEYS = {"A", "B", "X", "Y", "L", "ZL", "R", "ZR", "MINUS", "PLUS", "R3", "SHAKE", "LEFT", "RIGHT", "UP", "DOWN", "EXIT", "LSTICK", "RSTICK"};
     static final String[] LABELS = {"A", "B", "X", "Y", "L", "ZL", "R", "ZR", "-", "+", "R3", "~", "<", ">", "^", "v", "\u2302", "", ""};
-    static final float[][] DEF = {      /* x, y, radius in parts of the height */
-        {0.930f, 0.700f, 0.070f}, {0.855f, 0.835f, 0.070f}, {0.855f, 0.565f, 0.070f}, {0.780f, 0.700f, 0.070f},
-        {0.090f, 0.200f, 0.060f}, {0.090f, 0.070f, 0.055f}, {0.910f, 0.200f, 0.060f}, {0.910f, 0.070f, 0.055f},
-        {0.420f, 0.060f, 0.045f}, {0.580f, 0.060f, 0.045f}, {0.690f, 0.880f, 0.050f}, {0.690f, 0.540f, 0.055f},
-        {0.250f, 0.870f, 0.042f}, {0.330f, 0.870f, 0.042f}, {0.290f, 0.790f, 0.042f}, {0.290f, 0.950f, 0.042f},
-        {0.250f, 0.060f, 0.040f},
-        {0.140f, 0.700f, 0.130f}, {0.560f, 0.720f, 0.130f}};
+    static final float[][] DEF = {      /* x, y, radius in parts of the height (skoped fork: new thumb layout) */
+        {0.925f, 0.760f, 0.072f}, {0.838f, 0.868f, 0.060f}, {0.838f, 0.652f, 0.060f}, {0.751f, 0.760f, 0.060f},
+        {0.090f, 0.180f, 0.058f}, {0.085f, 0.060f, 0.052f}, {0.910f, 0.180f, 0.058f}, {0.915f, 0.060f, 0.052f},
+        {0.420f, 0.060f, 0.044f}, {0.580f, 0.060f, 0.044f}, {0.700f, 0.880f, 0.048f}, {0.700f, 0.560f, 0.050f},
+        {0.238f, 0.860f, 0.040f}, {0.362f, 0.860f, 0.040f}, {0.300f, 0.787f, 0.040f}, {0.300f, 0.933f, 0.040f},
+        {0.235f, 0.060f, 0.040f},
+        {0.130f, 0.700f, 0.130f}, {0.560f, 0.720f, 0.130f}};
     static final int N = KEYS.length, LSTICK = 17, RSTICK = 18;
 
     LauncherActivity.Ini ini;

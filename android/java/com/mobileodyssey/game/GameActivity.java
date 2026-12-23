@@ -48,6 +48,7 @@ public class GameActivity extends NativeActivity {
         if (android.os.Build.VERSION.SDK_INT >= 35) getWindow().setFrameRateBoostOnTouchEnabled(false);
         fullScreen(this);
         showLoading();
+        try { nativeMenuOpen(true); } catch (UnsatisfiedLinkError ignored) { }      /* skoped fork: loading screen: touch controls stay hidden */
         pollBattery();
     }
     /* 0.5.3: the battery's temperature, level and charging for the performance overlay, every 2 s (the sticky broadcast: no
@@ -188,6 +189,7 @@ public class GameActivity extends NativeActivity {
         }, 500);
     }
     private void hideLoading() {
+        try { nativeMenuOpen(false); } catch (UnsatisfiedLinkError ignored) { }      /* skoped fork: the game's picture is up: touch controls back */
         Dialog d = loading;
         loading = null;
         if (d == null) return;

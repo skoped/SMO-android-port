@@ -35,6 +35,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "plat.h"
+#ifdef __ANDROID__
+#include "android/android_host.h"
+#endif
 #ifdef _WIN32
 #include <psapi.h>
 #endif
@@ -240,6 +243,11 @@ static void nerve_init(void) {                           /* first indirect call 
     const char *log = getenv("SMO_NERVELOG"), *pos = getenv("SMO_ACTORPOS"), *seq = getenv("SMO_SEQ");
     int want = (log && *log) || (pos && atoi(pos) > 0) || (seq && (strstr(seq, "@nerve:") || strstr(seq, "@until-nerve:") || strstr(seq, "@goto:") ||
                                                                     strstr(seq, "@near:") || strstr(seq, "@at:") || strstr(seq, "@chase:")));
+#ifdef __ANDROID__
+    /* skoped fork: adaptive touch controls use the player's nerve name when the function list is there (default on;
+     * SMO_ADAPTIVE=0 turns it off). No list: nerve_load finds nothing and the tracker stays off. */
+    { const char *ad = getenv("SMO_ADAPTIVE"); if (!(ad && atoi(ad) == 0) && !want) { want = 1; if (!log) g_filter_all = 0; } }
+#endif
     if (log) { snprintf(g_filter, sizeof g_filter, "%s", log); g_filter_all = !strcmp(log, "*"); }
     g_pos_every = pos ? atoi(pos) : 0;
     if (pos && strchr(pos, ':')) snprintf(g_pos_prefix, sizeof g_pos_prefix, "%s", strchr(pos, ':') + 1);
@@ -392,6 +400,22 @@ void nerve_call(Ctx *c, uint64_t addr) {
         }
     }
     if (!strncmp(g_nrv[i].name, "PlayerActorHakoniwaNrv", 22) && actor_trans(keeper, g_player_pos)) { g_player_nrv = i; g_player_actor = rd64(keeper); }
+#ifdef __ANDROID__
+    /* skoped fork, adaptive controls: the touch buttons follow the player's action. The nerve tracker is off unless
+     * SMO_NERVELOG / SMO_ADAPTIVE=1 is set and the function list is on the phone (runtime/smo_nerve.c); without it the
+     * buttons keep their normal icons. Names are matched by substring: Cappy's throw/hold states, then the captures. */
+    if (g_player_nrv == i) {
+        static int last = -1;
+        const char *n = g_nrv[i].name;
+        int s = 0;
+        if (strstr(n, "CapThrow") || strstr(n, "CapHang") || strstr(n, "CapSpin") || strstr(n, "CapBlur")) s = 1;
+        else if (strstr(n, "TRex")) s = 2;
+        else if (strstr(n, "BulletBill")) s = 3;
+        else if (strstr(n, "CheepCheep")) s = 4;
+        else if (strstr(n, "Frog")) s = 5;
+        if (s != last) { last = s; android_controls_set_game(s); }
+    }
+#endif
     if (g_nrv[i].pos_ok && (g_keep[h].pos_frame < 0 || frame - g_keep[h].pos_frame >= g_pos_every)) {
         float p[3];
         if (actor_trans(keeper, p)) {
@@ -816,6 +840,9 @@ int nerve_actor_pos(const char *prefix, float pos[3]) {
 static long long g_released = -1;
 void nerve_release(void) {
     if (g_nerve_mode <= 0 || g_filter[0] || g_pos_every > 0) return;
+#ifdef __ANDROID__
+    { const char *ad = getenv("SMO_ADAPTIVE"); if (!(ad && atoi(ad) == 0)) return; }      /* adaptive controls still want it */
+#endif
     g_nerve_mode = 0;
     g_released = nvn_front_frame_next();
     printf("nerve: tracking stops at frame %lld: no step of the input sequence needs it any more\n", g_released);

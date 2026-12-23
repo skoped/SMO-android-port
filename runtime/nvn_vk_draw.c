@@ -5709,6 +5709,226 @@ static const int32_t k_ov_gr[9][4] = {{0, 3}, {3, 10}, {13, 2}, {15, 3}, {18, 5}
             "  if (g == 16) return min(min(abs(length(p - vec2(0.0, 0.18)) - 0.44), letter(6, p, vec2(0.0, 0.18), 0.55)), tri(p, vec2(0.0, -0.33), vec2(0.2, -0.58), vec2(-0.2, -0.58)) + 0.075);\n" \
             "  if (g == 17) return letter(8, p, vec2(0.0), 1.0);\n" \
             "  return min(abs(length(p) - 0.56), letter(g == 18 ? 5 : 6, p, vec2(0.0), 0.62));\n" \
+            "}\n" \
+            /* skoped fork: the flat action icons (20..38), drawn as signed-distance shapes: ia ink (white), ib accent
+             * (red, green for the frog), ic second accent (blue), id dark details (eyes, lens rings). Coordinates: unit
+             * button, y up. */
+            "float cap(vec2 p, vec2 a, vec2 b, float r) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r; }\n" \
+            "float circ(vec2 p, vec2 c, float r) { return length(p - c) - r; }\n" \
+            "float ellp(vec2 p, vec2 c, vec2 r) { vec2 q = (p - c) / r; return (length(q) - 1.0) * min(r.x, r.y); }\n" \
+            "float bxp(vec2 p, vec2 c, vec2 b, float r) { vec2 q = abs(p - c) - b + r; return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r; }\n" \
+            "vec2 rp(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x + s * p.y, -s * p.x + c * p.y); }\n" \
+            "float arcp(vec2 p, vec2 c, float r, float w, float a0, float a1) {\n" \
+            "  vec2 q = p - c; float a = atan(q.y, q.x), mid = 0.5 * (a0 + a1), hw = 0.5 * (a1 - a0);\n" \
+            "  float da = mod(a - mid + 3.14159265, 6.2831853) - 3.14159265;\n" \
+            "  if (abs(da) > hw) { float e = mid + (da > 0.0 ? hw : -hw); return length(p - (c + r * vec2(cos(e), sin(e)))) - w; }\n" \
+            "  return abs(length(q) - r) - w;\n" \
+            "}\n" \
+            "float ia(int g, vec2 p) {\n" \
+            "  float d = 1e9; vec2 q; vec2 c;\n" \
+            "  if (g == 20) {                    /* jump: face, hands, shoes, motion lines */\n" \
+            "    d = min(circ(p, vec2(0.02, 0.22), 0.12), circ(p, vec2(-0.20, 0.25), 0.055));\n" \
+            "    d = min(d, circ(p, vec2(0.26, 0.16), 0.055));\n" \
+            "    d = min(d, bxp(p, vec2(-0.17, -0.34), vec2(0.095, 0.05), 0.045));\n" \
+            "    d = min(d, bxp(p, vec2(0.22, -0.17), vec2(0.05, 0.085), 0.045));\n" \
+            "    d = min(d, cap(p, vec2(-0.32, -0.46), vec2(-0.14, -0.46), 0.022));\n" \
+            "    d = min(d, cap(p, vec2(0.12, -0.46), vec2(0.28, -0.46), 0.022));\n" \
+            "  } else if (g == 21) {             /* Cappy throw: hat with wind lines */\n" \
+            "    d = cap(p, vec2(-0.52, 0.10), vec2(-0.34, 0.10), 0.024);\n" \
+            "    d = min(d, cap(p, vec2(-0.56, 0.0), vec2(-0.40, 0.0), 0.024));\n" \
+            "    d = min(d, cap(p, vec2(-0.50, -0.10), vec2(-0.36, -0.10), 0.024));\n" \
+            "    q = rp(p - vec2(0.08, 0.02), 0.32);\n" \
+            "    d = min(d, bxp(q, vec2(0.0, 0.10), vec2(0.16, 0.18), 0.05));\n" \
+            "    d = min(d, bxp(q, vec2(0.0, -0.09), vec2(0.26, 0.055), 0.05));\n" \
+            "  } else if (g == 22) {             /* Cappy return: hat, arrow, small red cap */\n" \
+            "    q = rp(p - vec2(0.26, 0.02), 0.25);\n" \
+            "    d = bxp(q, vec2(0.0, 0.07), vec2(0.10, 0.11), 0.04);\n" \
+            "    d = min(d, bxp(q, vec2(0.0, -0.055), vec2(0.17, 0.04), 0.035));\n" \
+            "    d = min(d, arcp(p, vec2(0.0, 0.0), 0.27, 0.032, 0.6, 2.9));\n" \
+            "    d = min(d, tri(p, vec2(-0.30, 0.20), vec2(-0.44, 0.10), vec2(-0.28, 0.04)));\n" \
+            "  } else if (g == 23) {             /* Cappy spin: hat inside swirl arrows */\n" \
+            "    q = rp(p, 0.25);\n" \
+            "    d = bxp(q, vec2(0.0, 0.08), vec2(0.15, 0.16), 0.05);\n" \
+            "    d = min(d, bxp(q, vec2(0.0, -0.075), vec2(0.24, 0.05), 0.05));\n" \
+            "    d = min(d, arcp(p, vec2(0.0, 0.0), 0.44, 0.028, 1.8, 3.4));\n" \
+            "    d = min(d, arcp(p, vec2(0.0, 0.0), 0.44, 0.028, -1.3, 0.3));\n" \
+            "    d = min(d, tri(p, vec2(-0.50, 0.16), vec2(-0.50, 0.02), vec2(-0.36, 0.10)));\n" \
+            "  } else if (g == 24) {             /* ground pound: down arrow and impact lines */\n" \
+            "    q = p;\n" \
+            "    d = bxp(p, vec2(0.0, -0.20), vec2(0.05, 0.10), 0.03);\n" \
+            "    d = min(d, tri(p, vec2(-0.15, -0.28), vec2(0.15, -0.28), vec2(0.0, -0.46)));\n" \
+            "    d = min(d, cap(p, vec2(-0.46, -0.40), vec2(-0.32, -0.34), 0.024));\n" \
+            "    d = min(d, cap(p, vec2(0.46, -0.40), vec2(0.32, -0.34), 0.024));\n" \
+            "  } else if (g == 25) {             /* dive: Mario stretched to the right, hands first */\n" \
+            "    d = circ(p, vec2(0.18, 0.10), 0.105);\n" \
+            "    d = min(d, circ(p, vec2(0.34, 0.25), 0.05));\n" \
+            "    d = min(d, bxp(p, vec2(-0.36, 0.16), vec2(0.06, 0.085), 0.04));\n" \
+            "    d = min(d, cap(p, vec2(-0.50, 0.02), vec2(-0.38, 0.02), 0.024));\n" \
+            "    d = min(d, cap(p, vec2(-0.48, -0.10), vec2(-0.38, -0.10), 0.024));\n" \
+            "  } else if (g == 26) {             /* roll: face and hand, motion arcs */\n" \
+            "    d = circ(p, vec2(0.10, -0.03), 0.105);\n" \
+            "    d = min(d, circ(p, vec2(-0.09, -0.15), 0.05));\n" \
+            "    d = min(d, arcp(p, vec2(0.0, -0.04), 0.34, 0.026, 2.3, 3.5));\n" \
+            "    d = min(d, arcp(p, vec2(0.0, -0.04), 0.42, 0.026, 2.4, 3.2));\n" \
+            "  } else if (g == 27) {             /* long jump: legs split, trail lines */\n" \
+            "    d = circ(p, vec2(0.16, 0.10), 0.105);\n" \
+            "    d = min(d, circ(p, vec2(0.36, 0.16), 0.05));\n" \
+            "    d = min(d, bxp(p, vec2(-0.38, 0.0), vec2(0.07, 0.05), 0.045));\n" \
+            "    d = min(d, cap(p, vec2(-0.54, 0.10), vec2(-0.42, 0.10), 0.024));\n" \
+            "    d = min(d, cap(p, vec2(-0.52, -0.10), vec2(-0.40, -0.10), 0.024));\n" \
+            "  } else if (g == 28) {             /* crouch: face, hand, shoes */\n" \
+            "    d = circ(p, vec2(-0.02, 0.04), 0.105);\n" \
+            "    d = min(d, circ(p, vec2(0.15, -0.06), 0.05));\n" \
+            "    d = min(d, bxp(p, vec2(0.08, -0.31), vec2(0.11, 0.05), 0.045));\n" \
+            "    d = min(d, bxp(p, vec2(-0.17, -0.31), vec2(0.11, 0.05), 0.045));\n" \
+            "  } else if (g == 29) {             /* T-Rex roar: teeth, eye, sound waves */\n" \
+            "    d = tri(p, vec2(0.05, 0.03), vec2(0.13, 0.03), vec2(0.09, -0.05));\n" \
+            "    d = min(d, tri(p, vec2(0.17, 0.03), vec2(0.25, 0.03), vec2(0.21, -0.05)));\n" \
+            "    d = min(d, circ(p, vec2(-0.09, 0.13), 0.05));\n" \
+            "    d = min(d, arcp(p, vec2(0.34, 0.0), 0.15, 0.03, -0.95, 0.95));\n" \
+            "    d = min(d, arcp(p, vec2(0.34, 0.0), 0.25, 0.03, -0.85, 0.85));\n" \
+            "  } else if (g == 30) {             /* Bullet Bill: body, fists, speed lines */\n" \
+            "    d = bxp(p, vec2(-0.02, 0.0), vec2(0.24, 0.15), 0.14);\n" \
+            "    d = min(d, circ(p, vec2(-0.22, 0.25), 0.065));\n" \
+            "    d = min(d, circ(p, vec2(0.05, 0.27), 0.065));\n" \
+            "    d = min(d, cap(p, vec2(-0.20, 0.08), vec2(-0.22, 0.21), 0.045));\n" \
+            "    d = min(d, cap(p, vec2(0.04, 0.08), vec2(0.05, 0.23), 0.045));\n" \
+            "    d = min(d, cap(p, vec2(-0.54, 0.10), vec2(-0.40, 0.10), 0.024));\n" \
+            "    d = min(d, cap(p, vec2(-0.52, -0.10), vec2(-0.40, -0.10), 0.024));\n" \
+            "  } else if (g == 31) {             /* Cheep Cheep: eye and bubbles */\n" \
+            "    d = circ(p, vec2(0.12, 0.05), 0.06);\n" \
+            "    d = min(d, circ(p, vec2(0.34, 0.24), 0.05));\n" \
+            "    d = min(d, circ(p, vec2(0.44, 0.35), 0.032));\n" \
+            "  } else if (g == 32) {             /* frog: eyeballs and smile */\n" \
+            "    d = circ(p, vec2(-0.14, 0.15), 0.06);\n" \
+            "    d = min(d, circ(p, vec2(0.14, 0.15), 0.06));\n" \
+            "    d = min(d, arcp(p, vec2(0.0, -0.02), 0.13, 0.02, 3.5, 5.9));\n" \
+            "  } else if (g == 33) {             /* camera reset: body, bump, button */\n" \
+            "    d = bxp(p, vec2(0.0, -0.02), vec2(0.24, 0.15), 0.06);\n" \
+            "    d = min(d, bxp(p, vec2(-0.07, 0.15), vec2(0.10, 0.05), 0.03));\n" \
+            "    d = min(d, bxp(p, vec2(0.14, 0.15), vec2(0.05, 0.035), 0.02));\n" \
+            "  } else if (g == 34) {             /* map: three panels */\n" \
+            "    d = bxp(p, vec2(-0.20, 0.01), vec2(0.085, 0.20), 0.03);\n" \
+            "    d = min(d, bxp(p, vec2(0.0, 0.0), vec2(0.085, 0.20), 0.03));\n" \
+            "    d = min(d, bxp(p, vec2(0.20, 0.01), vec2(0.085, 0.20), 0.03));\n" \
+            "  } else if (g == 35) {             /* pause: two bars */\n" \
+            "    d = bxp(p, vec2(-0.12, 0.0), vec2(0.065, 0.24), 0.045);\n" \
+            "    d = min(d, bxp(p, vec2(0.12, 0.0), vec2(0.065, 0.24), 0.045));\n" \
+            "  } else if (g == 36) {             /* first-person: the eye */\n" \
+            "    d = ellp(p, vec2(0.0, 0.0), vec2(0.26, 0.14));\n" \
+            "  } else if (g == 38) {             /* menu: rounded frame and lines */\n" \
+            "    d = abs(bxp(p, vec2(0.0, 0.0), vec2(0.22, 0.22), 0.10)) - 0.035;\n" \
+            "    d = min(d, cap(p, vec2(-0.12, 0.10), vec2(0.12, 0.10), 0.03));\n" \
+            "    d = min(d, cap(p, vec2(-0.12, 0.0), vec2(0.12, 0.0), 0.03));\n" \
+            "    d = min(d, cap(p, vec2(-0.12, -0.10), vec2(0.05, -0.10), 0.03));\n" \
+            "  }\n" \
+            "  return d;\n" \
+            "}\n" \
+            "float ib(int g, vec2 p) {\n" \
+            "  float d = 1e9; vec2 q;\n" \
+            "  if (g == 20) {                    /* red cap, sleeves */\n" \
+            "    d = bxp(p, vec2(0.02, 0.34), vec2(0.17, 0.065), 0.06);\n" \
+            "    d = min(d, cap(p, vec2(0.14, 0.315), vec2(0.32, 0.315), 0.04));\n" \
+            "    d = min(d, cap(p, vec2(-0.02, 0.10), vec2(-0.20, 0.24), 0.045));\n" \
+            "    d = min(d, cap(p, vec2(0.10, 0.06), vec2(0.24, 0.15), 0.045));\n" \
+            "  } else if (g == 21) {             /* hat band */\n" \
+            "    q = rp(p - vec2(0.08, 0.02), 0.32);\n" \
+            "    d = bxp(q, vec2(0.0, 0.02), vec2(0.165, 0.045), 0.02);\n" \
+            "  } else if (g == 22) {             /* the small red cap */\n" \
+            "    q = rp(p - vec2(-0.26, -0.13), -0.2);\n" \
+            "    d = bxp(q, vec2(0.0, 0.05), vec2(0.13, 0.10), 0.07);\n" \
+            "    d = min(d, bxp(q, vec2(0.0, -0.03), vec2(0.19, 0.035), 0.035));\n" \
+            "  } else if (g == 23) {\n" \
+            "    q = rp(p, 0.25);\n" \
+            "    d = bxp(q, vec2(0.0, 0.02), vec2(0.155, 0.045), 0.02);\n" \
+            "  } else if (g == 24) {             /* red shoes above */\n" \
+            "    d = bxp(p, vec2(-0.17, 0.47), vec2(0.085, 0.045), 0.04);\n" \
+            "    d = min(d, bxp(p, vec2(0.17, 0.47), vec2(0.085, 0.045), 0.04));\n" \
+            "  } else if (g == 25) {             /* red cap, sleeve */\n" \
+            "    d = bxp(p, vec2(0.23, 0.20), vec2(0.15, 0.055), 0.055);\n" \
+            "    d = min(d, cap(p, vec2(0.33, 0.175), vec2(0.45, 0.17), 0.04));\n" \
+            "    d = min(d, cap(p, vec2(0.06, 0.06), vec2(0.28, 0.20), 0.045));\n" \
+            "  } else if (g == 26) {             /* cap arc over the ball */\n" \
+            "    d = arcp(p, vec2(0.0, -0.04), 0.20, 0.055, 1.1, 3.0);\n" \
+            "  } else if (g == 27) {             /* red cap, sleeve */\n" \
+            "    d = bxp(p, vec2(0.22, 0.20), vec2(0.15, 0.055), 0.055);\n" \
+            "    d = min(d, cap(p, vec2(0.32, 0.175), vec2(0.44, 0.175), 0.04));\n" \
+            "    d = min(d, cap(p, vec2(0.04, 0.06), vec2(0.28, 0.14), 0.045));\n" \
+            "  } else if (g == 28) {             /* red cap */\n" \
+            "    d = bxp(p, vec2(-0.03, 0.15), vec2(0.16, 0.055), 0.055);\n" \
+            "    d = min(d, cap(p, vec2(0.10, 0.13), vec2(0.26, 0.12), 0.04));\n" \
+            "  } else if (g == 29) {             /* T-Rex head and jaws */\n" \
+            "    d = bxp(p, vec2(-0.06, 0.06), vec2(0.20, 0.17), 0.10);\n" \
+            "    d = min(d, bxp(p, vec2(0.16, 0.12), vec2(0.17, 0.075), 0.05));\n" \
+            "    q = rp(p - vec2(0.15, -0.14), -0.28);\n" \
+            "    d = min(d, bxp(q, vec2(0.0, 0.0), vec2(0.16, 0.055), 0.05));\n" \
+            "  } else if (g == 34) {             /* red map pin */\n" \
+            "    d = circ(p, vec2(-0.02, 0.07), 0.055);\n" \
+            "    d = min(d, tri(p, vec2(-0.06, 0.03), vec2(0.02, 0.03), vec2(-0.02, -0.09)));\n" \
+            "  }\n" \
+            "  return d;\n" \
+            "}\n" \
+            "float ic(int g, vec2 p) {\n" \
+            "  float d = 1e9;\n" \
+            "  if (g == 20) {                    /* blue overalls and legs */\n" \
+            "    d = bxp(p, vec2(0.0, -0.05), vec2(0.155, 0.145), 0.09);\n" \
+            "    d = min(d, cap(p, vec2(-0.02, -0.12), vec2(-0.12, -0.30), 0.075));\n" \
+            "    d = min(d, cap(p, vec2(0.04, -0.10), vec2(0.19, -0.14), 0.07));\n" \
+            "  } else if (g == 24) {             /* blue overalls, legs up */\n" \
+            "    d = bxp(p, vec2(0.0, 0.12), vec2(0.19, 0.13), 0.10);\n" \
+            "    d = min(d, cap(p, vec2(-0.10, 0.24), vec2(-0.16, 0.42), 0.07));\n" \
+            "    d = min(d, cap(p, vec2(0.10, 0.24), vec2(0.16, 0.42), 0.07));\n" \
+            "  } else if (g == 25) {\n" \
+            "    d = cap(p, vec2(-0.08, 0.0), vec2(0.12, 0.06), 0.13);\n" \
+            "    d = min(d, cap(p, vec2(-0.08, 0.0), vec2(-0.24, 0.12), 0.075));\n" \
+            "  } else if (g == 26) {             /* the rolling ball */\n" \
+            "    d = circ(p, vec2(0.0, -0.04), 0.22);\n" \
+            "  } else if (g == 27) {\n" \
+            "    d = cap(p, vec2(-0.16, 0.02), vec2(0.06, 0.06), 0.12);\n" \
+            "    d = min(d, cap(p, vec2(0.02, -0.04), vec2(0.24, -0.16), 0.075));\n" \
+            "    d = min(d, cap(p, vec2(-0.14, -0.02), vec2(-0.32, -0.10), 0.075));\n" \
+            "  } else if (g == 28) {\n" \
+            "    d = bxp(p, vec2(-0.03, -0.10), vec2(0.20, 0.11), 0.08);\n" \
+            "    d = min(d, cap(p, vec2(0.08, -0.10), vec2(0.16, -0.20), 0.08));\n" \
+            "  } else if (g == 31) {             /* blue fish with tail and fin */\n" \
+            "    d = ellp(p, vec2(0.0, 0.0), vec2(0.23, 0.15));\n" \
+            "    d = min(d, tri(p, vec2(-0.20, 0.0), vec2(-0.38, 0.15), vec2(-0.38, -0.15)));\n" \
+            "    d = min(d, tri(p, vec2(-0.02, 0.12), vec2(0.10, 0.26), vec2(0.14, 0.10)));\n" \
+            "  } else if (g == 32) {             /* green frog head and eye bumps */\n" \
+            "    d = bxp(p, vec2(0.0, -0.04), vec2(0.24, 0.13), 0.11);\n" \
+            "    d = min(d, circ(p, vec2(-0.14, 0.14), 0.105));\n" \
+            "    d = min(d, circ(p, vec2(0.14, 0.14), 0.105));\n" \
+            "  } else if (g == 33) {             /* blue lens */\n" \
+            "    d = circ(p, vec2(0.0, -0.02), 0.06);\n" \
+            "  } else if (g == 36) {             /* blue iris */\n" \
+            "    d = circ(p, vec2(0.0, 0.0), 0.10);\n" \
+            "  }\n" \
+            "  return d;\n" \
+            "}\n" \
+            "float id(int g, vec2 p) {\n" \
+            "  float d = 1e9; vec2 q;\n" \
+            "  if (g == 20) { d = min(circ(p, vec2(0.07, 0.24), 0.022), circ(p, vec2(-0.04, 0.24), 0.022)); }\n" \
+            "  else if (g == 21 || g == 22 || g == 23) {\n" \
+            "    q = g == 21 ? rp(p - vec2(0.08, 0.02), 0.32) : (g == 22 ? rp(p - vec2(0.26, 0.02), 0.25) : rp(p, 0.25));\n" \
+            "    float s = g == 22 ? 0.6 : 1.0;\n" \
+            "    d = min(circ(q, vec2(-0.05, 0.13) * s + (g == 21 ? vec2(0.0) : vec2(0.0)), 0.028 * s), circ(q, vec2(0.06, 0.13) * s, 0.028 * s));\n" \
+            "  }\n" \
+            "  else if (g == 25 || g == 26 || g == 27 || g == 28) {\n" \
+            "    if (g == 25) d = circ(p, vec2(0.24, 0.12), 0.02);\n" \
+            "    else if (g == 26) d = circ(p, vec2(0.15, 0.0), 0.02);\n" \
+            "    else if (g == 27) d = circ(p, vec2(0.21, 0.12), 0.02);\n" \
+            "    else d = circ(p, vec2(0.03, 0.06), 0.02);\n" \
+            "  } else if (g == 29) {\n" \
+            "    d = min(circ(p, vec2(-0.06, 0.13), 0.023), circ(p, vec2(0.24, 0.17), 0.02));\n" \
+            "  } else if (g == 30) {\n" \
+            "    d = min(ellp(p, vec2(-0.02, 0.05), vec2(0.055, 0.035)), ellp(p, vec2(0.12, 0.05), vec2(0.055, 0.035)));\n" \
+            "    d = min(d, bxp(p, vec2(0.05, -0.07), vec2(0.07, 0.018), 0.01));\n" \
+            "  } else if (g == 31) { d = min(circ(p, vec2(0.14, 0.05), 0.028), cap(p, vec2(0.14, -0.06), vec2(0.22, -0.04), 0.018)); }\n" \
+            "  else if (g == 32) { d = min(circ(p, vec2(-0.14, 0.15), 0.028), circ(p, vec2(0.14, 0.15), 0.028)); }\n" \
+            "  else if (g == 33) { d = abs(length(p - vec2(0.0, -0.02)) - 0.078) - 0.022; }\n" \
+            "  else if (g == 34) { d = circ(p, vec2(-0.02, 0.07), 0.022); }\n" \
+            "  else if (g == 36) { d = circ(p, vec2(0.0, 0.0), 0.05); }\n" \
+            "  return d;\n" \
             "}\n"
 /* 0.2.5: the present pipeline for upscaler mode m (pp_pipeline made it with the generic one p); SMO_PP_SPEC=0 keeps the generic one */
 static VkPipeline pp_make_spec(VkFormat fmt, int key);
@@ -5986,7 +6206,15 @@ static VkPipeline pp_pipeline(VkFormat fmt, VkPipeline *po) {
             "    vec3 ink = ov.col[i].a > 1.2 ? vec3(0.1) : vec3(1.0);\n"
             "    lay(r, ov.col[i].rgb, clamp(0.5 - db / px, 0.0, 1.0) * op * ov.col[i].a);\n"
             "    lay(r, ink, clamp((0.075 - abs(db)) / px + 0.5, 0.0, 1.0) * io);\n"
-            "    lay(r, ink, clamp((0.075 - glyph(g, p)) / px + 0.5, 0.0, 1.0) * io);\n"
+            "    if (g >= 20) {\n"                              /* skoped fork: the flat action illustrations, in 2 to 3 colours */
+            "      vec3 c1 = g == 32 ? vec3(0.33, 0.78, 0.42) : vec3(0.96, 0.33, 0.28), c2 = vec3(0.22, 0.52, 0.93);\n"
+            "      lay(r, ink, clamp(0.5 - ia(g, p) / px, 0.0, 1.0) * io);\n"
+            "      lay(r, c1, clamp(0.5 - ib(g, p) / px, 0.0, 1.0) * io);\n"
+            "      lay(r, c2, clamp(0.5 - ic(g, p) / px, 0.0, 1.0) * io);\n"
+            "      lay(r, vec3(0.09), clamp(0.5 - id(g, p) / px, 0.0, 1.0) * io);\n"
+            "    } else {\n"
+            "      lay(r, ink, clamp((0.075 - glyph(g, p)) / px + 0.5, 0.0, 1.0) * io);\n"
+            "    }\n"
             "  }\n"
             "  o = r;\n"
             "}\n", "present pass touch controls fragment", &h, NULL);
@@ -6421,8 +6649,8 @@ static int present_pass(uint32_t index, VTex *vt, const int *s4) {
         for (int i = 0; i < n; i++) {
             const char *lb = ts[i].label;
             static const char *k_glyph[] = {"", "A", "B", "X", "Y", "EX", "L", "R", "ZL", "ZR", "+", "-", "^", ">", "v", "<", "R3", "~", "LS", "RS"};
-            int gl = 0;
-            for (int k = 1; k < (int)(sizeof k_glyph / sizeof k_glyph[0]); k++) if (!strcmp(lb, k_glyph[k])) gl = k;
+            int gl = ts[i].icon;                      /* skoped fork: the action icon chosen by nnpad_android.c (0: by label) */
+            if (gl <= 0) for (int k = 1; k < (int)(sizeof k_glyph / sizeof k_glyph[0]); k++) if (!strcmp(lb, k_glyph[k])) gl = k;
             float r = 0.75f, g = 0.75f, b = 0.75f;
             if (gl) r = g = b = ts[i].pressed ? 1.0f : 0.07f;      /* icon buttons (the shader's glyph()): a dark fill, white while pressed */
             else if (!strcmp(lb, "T")) { r = g = b = ts[i].pressed ? 0.9f : 0.45f; ts[i].pressed = 0; }      /* the touch controls' on/off ring: bright on, faint off */

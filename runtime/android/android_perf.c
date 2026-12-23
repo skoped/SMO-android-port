@@ -402,8 +402,22 @@ static int boost_gpu_bound(int64_t win_ns, int win_n) {
     if (!check || n <= 0 || win_n <= 0) return 0;
     return gpu / win_n >= 0.85 * (win_ns / 1e6) / win_n;
 }
+/* skoped fork: heat guard for CPU boost (upstream issue 23: the phone and the game slow down after a while). When the
+ * phone is already warm (Android's thermal status moderate or worse, or the battery at 43 C or more), the spin stops so
+ * the chip can cool; the game's clocks then recover instead of being cut by the system. The spin comes back once the
+ * phone is cooler. Off with SMO_BOOST_THERMAL=0. */
+static int boost_thermal_limited(void) {
+    static int on = -1, tried;
+    static AThermalManager *mgr;
+    if (on < 0) { const char *e = getenv("SMO_BOOST_THERMAL"); on = !(e && atoi(e) == 0); }
+    if (!on) return 0;
+    if (!tried) { tried = 1; mgr = AThermal_acquireManager(); }
+    int ts = mgr ? (int)AThermal_getCurrentThermalStatus(mgr) : -1;
+    int bt = battery_tenths();
+    return ts >= 2 || (bt > -1000 && bt >= 430);
+}
 static void boost_frame(int64_t now, int64_t dt) {
-    static int mode = -1, on, slow_run, gpu_run, gpu_off;
+    static int mode = -1, on, slow_run, gpu_run, gpu_off, hot_last;
     static int64_t target, win_sum, win_start, hold = BOOST_HOLD_NS, until, off_at;
     static int win_n;
     if (mode < 0) {
@@ -414,7 +428,16 @@ static void boost_frame(int64_t now, int64_t dt) {
         printf("android_perf: CPU boost %s%c", mode == 2 ? "on (graphics.ini boost = on: the frame's threads always spin)" : mode ? "auto (the frame's threads spin while the frames are late)" : "off", 10);
         if (mode) plat_spinhot_set_ns(mode == 2 ? BOOST_SPIN_NS : 0);
     }
-    if (!mode || dt <= 0 || dt > 100000000) return;
+    if (!mode) return;
+    {   int hot = boost_thermal_limited();
+        if (hot != hot_last) {
+            hot_last = hot;
+            if (hot) { on = 0; slow_run = 0; gpu_off = 1; plat_spinhot_set_ns(0); printf("android_perf: CPU boost paused: the phone is warm (thermal guard), cooling down%c", 10); }
+            else { if (mode == 2) plat_spinhot_set_ns(BOOST_SPIN_NS); printf("android_perf: CPU boost allowed again: the phone is cool%c", 10); }
+        }
+        if (hot) return;
+    }
+    if (dt <= 0 || dt > 100000000) return;
     if (!win_n) win_start = now;
     win_sum += dt;
     win_n++;

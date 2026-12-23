@@ -330,7 +330,7 @@ class InGameMenu {
         for (int i = 0; i < vals.length; i++) {
             final String v = vals[i];
             boolean on = v.equalsIgnoreCase(cur);
-            TextView b = text(names[i], 13, on ? Color.WHITE : DIM, true);
+            TextView b = text(names[i], 13, on ? LauncherActivity.onColor(ACCENT2) : DIM, true);
             b.setGravity(Gravity.CENTER);
             b.setPadding(dp(10), dp(8), dp(10), dp(8));
             b.setBackground(round(on ? ACCENT2 : CARD2, 10));
@@ -413,7 +413,7 @@ class InGameMenu {
         Button b = new Button(ui);
         b.setText(s);
         b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(LauncherActivity.onColor(col));
         b.setTextSize(15);
         b.setBackground(round(col, 14));
         return b;

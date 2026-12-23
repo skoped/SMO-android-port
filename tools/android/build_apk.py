@@ -97,7 +97,14 @@ def main():
             if not os.path.exists(lib):
                 raise SystemExit('%s missing: run tools/android/build_runtime.py --abi %s' % (lib, abi))
             stripped = lib + '.stripped'
-            run([A.llvm_bin('llvm-strip'), '--strip-unneeded', '-o', stripped, lib])
+            try:
+                strip = A.llvm_bin('llvm-strip')
+            except SystemExit:
+                strip = None
+            if strip and os.path.exists(strip):
+                run([strip, '--strip-unneeded', '-o', stripped, lib])
+            else:                                    # no NDK here (prebuilt libsmo.so is already stripped)
+                shutil.copyfile(lib, stripped)
             z.write(stripped, 'lib/%s/libsmo.so' % abi)
             hooks = os.path.join(os.environ.get('ADRENOTOOLS') or os.path.join(os.path.dirname(A.REPO), 'external', 'libadrenotools'), 'build-android', 'src', 'hook')
             if abi == 'arm64-v8a' and os.path.isdir(hooks):          # libadrenotools' hooks (a custom Vulkan driver, android_driver.c)

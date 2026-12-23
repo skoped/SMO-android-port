@@ -1,4 +1,68 @@
 the one official source of this port, anywhere else is NOT done by me
+## Fork notes (skoped/SMO-android-port)
+
+This is a fork of [Deez-coder/SMO-android-port](https://github.com/Deez-coder/SMO-android-port) at beta 0.6. All upstream credit and the GPL-3.0 licence stay; this fork adds the changes below on top of it. This fork still holds no game code, no game assets, no keys and no firmware: you need your own copy of the game.
+
+### 1. Material 3 Expressive launcher
+
+`android/java/com/mobileodyssey/game/LauncherActivity.java` is redesigned:
+- Deep plum surfaces, coral primary colour, mint and gold accents, big rounded tonal cards, bold weights.
+- Pill tab chips that slide horizontally, and a short rise-and-fade when a page opens.
+- A large "Play" card on the Game page with four status chips (game files, graphics driver, FPS limit, CPU boost).
+- Settings use segmented pill button groups, sliders with a value pill, and switches with a clear on/off track.
+- Every upstream feature is still there: keys import and remove, NSP/XCI import, folder import, saves export/import, driver install/remove, logs export, benchmark, controller bindings, layout editor. The in-game menu uses the same colours; button text turns dark on light buttons.
+
+### 2. Performance and heat (native source changes)
+
+- **CPU boost now defaults to `auto`** (`runtime/gfx_options.c`: `DEF_BOOST "auto"`). On Android the default warm path used to be "Always", which kept CPU clocks high all the time. One-time migration in the launcher: an existing `graphics.ini` that still has `boost = on` (the old default) is moved to `auto` once; if you choose "Always" later, that choice is kept.
+- **Thermal guard** (`runtime/android/android_perf.c`): while boost is on, it pauses the boost spin when Android reports thermal status >= moderate (2) or battery temperature >= 43.0 °C, and resumes when the phone is cool. Set `SMO_BOOST_THERMAL=0` to turn it off.
+- The launcher shows the new boost mode on the Game page and the Graphics page warning still appears when boost is not Off.
+
+### 3. Real touch controls and icon set (native source changes)
+
+- New flat illustrated SDF icons drawn by the present-pass shader (`runtime/nvn_vk_draw.c`, glyph ids 20-38): Mario jump, Cappy throw with wind lines, Cappy return, Cappy spin, ground pound, dive, roll, long jump, crouch, T-Rex roar, Bullet Bill, Cheep Cheep, frog (green accent), camera reset (L/R), map (-), pause (+), first-person eye (R3), menu (EXIT). D-pad arrows keep ids 12-15.
+- New thumb layout in `runtime/android/nnpad_android.c` (`k_buttons`, `k_stick`) and the same defaults in `LayoutEditorActivity.DEF`: bigger A and B on the right side, X/Y around them, ZL/ZR at the top corners, L/R below them, sticks at bottom left and centre. The custom layout editor and one-handed option keep working.
+- Glyph meanings are stored in the `TouchShape.icon` field (`runtime/android/android_host.h`).
+
+### 4. Mods page
+
+The Mods tab now lets you:
+- **Add a mod file (.zip)** or **Add a mod folder** (system file picker).
+- See every installed mod with its file count and size, a **path card** showing the mod folder (`.../files/mods`), an **on/off switch** and a **Remove** button (with confirmation).
+- Mods are read when the game starts; changing a switch writes `config/mods.ini` (`<name> = off`).
+
+Mod format (same as upstream `runtime/nnfs.c` `mods_load`): each mod is a folder under `mods/`, for example `mods/MyMod/romfs/...` or `mods/MyMod/<path>`. A mod `.zip` that holds one top folder is flattened when installed, so both `MyMod/romfs/...` and `romfs/...` at the zip root work. Mods load in alphabetical order; for the same file the first mod by name wins.
+
+### 5. Adaptive controls (native source changes)
+
+`android_controls_set_game(int state)` (0 normal, 1 Cappy away, 2 T-Rex, 3 Bullet Bill, 4 Cheep Cheep, 5 frog) and `android_controls_set_hidden(int)`:
+- **Always on:** buttons that do nothing are hidden when controls are hidden (loading screen via `GameActivity`, in-game menu via `nativeMenuOpen`/`native_hold`). ZL/ZR held swaps A/B to the long jump icon and X/Y to the roll icon. When Cappy is away, X/Y switch to the Cappy return icon; on a capture, X/Y are hidden and A/B show the capture icon.
+- **Best effort:** the capture-state detection reads the player nerve name in `runtime/smo_nerve.c`. It needs the function list TSV (`SMO_FUNCTIONS`, default `..\functions\main_functions.tsv`), which `tools/android/push_data.py` does not push. If the list is missing, the tracker stays off silently and only the always-on states above apply. `SMO_ADAPTIVE=0` turns the adaptive behaviour off.
+
+### 6. App icon
+
+`tools/android/make_icon.py` now draws a clean, flat placeholder: a bold coral ring and a mint dot on a deep plum field. It is a normal adaptive icon: one background PNG + one foreground PNG per density (`mipmap-mdpi` ... `mipmap-xxxhdpi`) plus `mipmap-anydpi-v26/ic_launcher.xml`. To swap it, edit the colours/drawing in `background()` and `foreground()`, or set `SMO_ICON=/path/picture.png` (with transparency) to put your own picture in the middle. Manifest version bumped to 0.6.1 (66).
+
+### What the CI APK contains (important)
+
+The lifted game code that `libsmo.so` is built from (`build/android/lift/main/*.c`, `build/android/gen/*`) is made from a game dump the builder owns and is not in this repository. So the GitHub Actions build (`.github/workflows/build-apk.yml`):
+1. downloads the upstream release `b0.6` asset `odyssey-0.6.apk`,
+2. takes its `lib/arm64-v8a/*.so` (native runtime + libadrenotools hooks),
+3. builds the fork's launcher with `tools/android/build_apk.py --abi arm64-v8a`,
+4. publishes `app-debug.apk` as a GitHub release (tag `v0.6.1-m3`) and as a workflow artifact.
+
+**Therefore the CI APK has the new launcher, Mods page, Material 3 screens, boost default/migration in the launcher and the new icon, but the native runtime is the upstream 0.6 one.** The native C changes (icon set, new thumb layout, adaptive controls, boost default in the runtime, thermal guard) are in the source only and become active when you build the native runtime yourself with your own game dump (see `BUILDING.md` and `tools/android/build_runtime.py`; `tools/android/build_apk.py` then uses your `libsmo.so`).
+
+The CI APK is **debug-signed with a newly generated key on every run**. It cannot install over the upstream release (which has its own key) or over another CI build. Uninstall the old app first — this deletes imported game files and cache. If you want update-in-place, build with your own stable key.
+
+### Test on your phone (OnePlus CPH2747, Android 17)
+
+Not verified here: no phone and no emulator were available. Please check:
+- Launcher: all five tabs open; every old button is present; text is readable; the page is not under the status bar or the navigation bar.
+- Mods: install a mod .zip (with and without a top folder) and a mod folder; switch on/off; remove; restart the game and confirm the mod effect.
+- Graphics: CPU boost shows Auto by default; old graphics.ini with `boost = on` becomes Auto after the first launch.
+- Use the in-game menu (touch) to confirm button text is readable.
+- Native features (only after a full native build with your dump): icons on all buttons; thumb layout; controls hidden in menus and loading; ZL/ZR icon swaps; Cappy return icon; capture icons if the functions TSV is present; phone stays cooler with boost Auto and the thermal guard over a 20+ minute session.
 # SMO Android Port
 
 *Super Mario Odyssey* (version 1.0.0) running natively on Android, built on the static recompilation from

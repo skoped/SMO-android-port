@@ -69,14 +69,20 @@ static int g_has_sensors;
 static int64_t g_last_touch_ms, g_last_pad_ms, g_shake_until;
 
 /* ---------------------------------------------------------------- the touch controls */
-typedef struct { float x, y, r; int bit; char label[4]; const char *key; } TButton;      /* key: its name in controls.ini */
+/* skoped fork: every button carries the flat action illustration of what it does (glyph ids in nvn_vk_draw.c):
+ * 20 jump, 21 Cappy throw, 22 Cappy return, 23 Cappy spin, 24 ground pound, 25 dive, 26 roll, 27 long jump,
+ * 28 crouch, 29 T-Rex roar, 30 Bullet Bill, 31 Cheep Cheep, 32 frog, 33 camera reset, 34 map, 35 pause,
+ * 36 first-person eye, 38 menu; 12-15 the d-pad arrows. The layout is made for two thumbs on a wide phone:
+ * the face buttons are a diamond at the bottom right (A is the big jump button), the left stick rests at the
+ * left thumb, the d-pad just above it, L/ZL and R/ZR under the index fingers. */
+typedef struct { float x, y, r; int bit; char label[4]; const char *key; int icon; } TButton;      /* key: its name in controls.ini */
 static const TButton k_buttons[] = {
-    {0.930f, 0.700f, 0.070f, B_A, "A", "A"}, {0.855f, 0.835f, 0.070f, B_B, "B", "B"}, {0.855f, 0.565f, 0.070f, B_X, "X", "X"}, {0.780f, 0.700f, 0.070f, B_Y, "Y", "Y"},
-    {0.090f, 0.200f, 0.060f, B_L, "L", "L"}, {0.090f, 0.070f, 0.055f, B_ZL, "ZL", "ZL"}, {0.910f, 0.200f, 0.060f, B_R, "R", "R"}, {0.910f, 0.070f, 0.055f, B_ZR, "ZR", "ZR"},
-    {0.420f, 0.060f, 0.045f, B_MINUS, "-", "MINUS"}, {0.580f, 0.060f, 0.045f, B_PLUS, "+", "PLUS"}, {0.690f, 0.880f, 0.050f, B_RS, "R3", "R3"},
-    {0.690f, 0.540f, 0.055f, B_SHAKE, "~", "SHAKE"},
-    {0.250f, 0.870f, 0.042f, B_LEFT, "<", "LEFT"}, {0.330f, 0.870f, 0.042f, B_RIGHT, ">", "RIGHT"}, {0.290f, 0.790f, 0.042f, B_UP, "^", "UP"}, {0.290f, 0.950f, 0.042f, B_DOWN, "v", "DOWN"},
-    {0.250f, 0.060f, 0.040f, B_EXIT, "EX", "EXIT"},
+    {0.925f, 0.760f, 0.072f, B_A, "A", "A", 20}, {0.838f, 0.868f, 0.060f, B_B, "B", "B", 20}, {0.838f, 0.652f, 0.060f, B_X, "X", "X", 21}, {0.751f, 0.760f, 0.060f, B_Y, "Y", "Y", 23},
+    {0.090f, 0.180f, 0.058f, B_L, "L", "L", 33}, {0.085f, 0.060f, 0.052f, B_ZL, "ZL", "ZL", 28}, {0.910f, 0.180f, 0.058f, B_R, "R", "R", 33}, {0.915f, 0.060f, 0.052f, B_ZR, "ZR", "ZR", 28},
+    {0.420f, 0.060f, 0.044f, B_MINUS, "-", "MINUS", 34}, {0.580f, 0.060f, 0.044f, B_PLUS, "+", "PLUS", 35}, {0.700f, 0.880f, 0.048f, B_RS, "R3", "R3", 36},
+    {0.700f, 0.560f, 0.050f, B_SHAKE, "~", "SHAKE", 23},
+    {0.238f, 0.860f, 0.040f, B_LEFT, "<", "LEFT", 15}, {0.362f, 0.860f, 0.040f, B_RIGHT, ">", "RIGHT", 13}, {0.300f, 0.787f, 0.040f, B_UP, "^", "UP", 12}, {0.300f, 0.933f, 0.040f, B_DOWN, "v", "DOWN", 14},
+    {0.235f, 0.060f, 0.040f, B_EXIT, "EX", "EXIT", 38},
 };
 #define NBUTTONS ((int)(sizeof k_buttons / sizeof k_buttons[0]))
 /* The player's layout (pos_ lines of controls.ini, load_config): the buttons, and where the left stick (0) and the camera
@@ -99,6 +105,22 @@ static void save_touch_mode(void);
 static Finger g_fingers[10];
 static float g_aspect = 16.0f / 9.0f;                /* width / height of the window */
 static float g_cam[2];                               /* camera stick, smoothed */
+/* skoped fork, adaptive controls: the game controls hide while a menu or the loading screen holds the game, and
+ * follow what the player is doing (g_game_state: 0 normal, 1 Cappy away, 2 T-Rex, 3 Bullet Bill, 4 Cheep Cheep, 5 frog). */
+static int g_controls_hidden, g_game_state;
+void android_controls_set_hidden(int hidden) { pthread_mutex_lock(&g_lock); g_controls_hidden = hidden != 0; pthread_mutex_unlock(&g_lock); }
+void android_controls_set_game(int state) { pthread_mutex_lock(&g_lock); g_game_state = state < 0 ? 0 : state; pthread_mutex_unlock(&g_lock); }
+static int icon_for(int bit, int held_zl) {
+    if (g_game_state >= 2) {                             /* captured: Cappy's buttons do nothing, the jump buttons roar, bite, swim or hop */
+        if (bit == B_X || bit == B_Y) return -1;
+        if (bit == B_A || bit == B_B) return 28 + g_game_state;      /* 29 T-Rex, 30 Bullet Bill, 31 Cheep Cheep, 32 frog */
+    } else if (g_game_state == 1 && (bit == B_X || bit == B_Y)) return 22;      /* Cappy away: the throw button calls him back */
+    else if (held_zl) {                                  /* crouch held: jump becomes the long jump, Cappy becomes the roll */
+        if (bit == B_A || bit == B_B) return 27;
+        if (bit == B_X || bit == B_Y) return 26;
+    }
+    return 0;                                            /* no change: the button's own icon */
+}
 
 static float dist_h(float ax, float ay, float bx, float by) {            /* distance in units of the height */
     float dx = (ax - bx) * g_aspect, dy = ay - by;
@@ -186,16 +208,25 @@ int android_touch_shapes(TouchShape *out, int max, float *opacity) {
     int n = 0;
     int64_t now = (int64_t)plat_ms64();
     pthread_mutex_lock(&g_lock);
+    if (g_controls_hidden) {                           /* a menu or the loading screen: the game controls get out of the way */
+        *opacity = g_cfg.opacity;
+        pthread_mutex_unlock(&g_lock);
+        return 0;
+    }
     if (n < max) {                                     /* the on/off ring: always there, faint while the controls are off */
         out[n].x = TOGGLE_X; out[n].y = TOGGLE_Y; out[n].r = TOGGLE_R * g_cfg.scale; out[n].round = 2;
-        out[n].pressed = g_cfg.touch_mode != 2; snprintf(out[n].label, sizeof out[n].label, "T"); n++;
+        out[n].pressed = g_cfg.touch_mode != 2; snprintf(out[n].label, sizeof out[n].label, "T"); out[n].icon = 0; n++;
     }
     if (touch_visible(now)) {
         uint64_t held = 0;
-        for (int i = 0; i < 10; i++) if (g_fingers[i].kind == 3) held |= 1ull << g_fingers[i].button;
+        int held_zl = 0;
+        for (int i = 0; i < 10; i++) if (g_fingers[i].kind == 3) { held |= 1ull << g_fingers[i].button; if (g_btn[g_fingers[i].button].bit == B_ZL || g_btn[g_fingers[i].button].bit == B_ZR) held_zl = 1; }
         for (int i = 0; i < NBUTTONS && n < max; i++) {
+            int alt = icon_for(g_btn[i].bit, held_zl);
+            if (alt < 0) continue;                      /* the button does nothing in this state: it is hidden */
             TouchShape *s = &out[n++];
             s->x = g_btn[i].x; s->y = g_btn[i].y; s->r = g_btn[i].r * g_cfg.scale; s->round = 1; s->pressed = (int)(held >> i & 1);
+            s->icon = alt ? alt : g_btn[i].icon;
             snprintf(s->label, sizeof s->label, "%s", g_btn[i].label);
         }
         float bx = g_stick[0][0], by = g_stick[0][1], kx = bx, ky = by;          /* the stick: its base where the finger landed, or at rest */
@@ -206,8 +237,8 @@ int android_touch_shapes(TouchShape *out, int max, float *opacity) {
             kx = bx + dx / g_aspect; ky = by + dy;
         }
         if (n + 2 <= max) {
-            out[n].x = bx; out[n].y = by; out[n].r = STICK_R(0); out[n].round = 2; out[n].pressed = 0; out[n].label[0] = 0; n++;
-            out[n].x = kx; out[n].y = ky; out[n].r = KNOB_R(0); out[n].round = 1; out[n].pressed = kx != bx || ky != by; snprintf(out[n].label, sizeof out[n].label, "LS"); n++;
+            out[n].x = bx; out[n].y = by; out[n].r = STICK_R(0); out[n].round = 2; out[n].pressed = 0; out[n].label[0] = 0; out[n].icon = 0; n++;
+            out[n].x = kx; out[n].y = ky; out[n].r = KNOB_R(0); out[n].round = 1; out[n].pressed = kx != bx || ky != by; snprintf(out[n].label, sizeof out[n].label, "LS"); out[n].icon = 0; n++;
         }
         if (g_cfg.camera_stick && n + 2 <= max) {      /* the camera stick: at rest between the d-pad and the face buttons, or where the finger landed */
             float cbx = g_stick[1][0], cby = g_stick[1][1], ckx, cky;
@@ -218,8 +249,8 @@ int android_touch_shapes(TouchShape *out, int max, float *opacity) {
                 if (m > r) { dx *= r / m; dy *= r / m; }
                 ckx = cbx + dx / g_aspect; cky = cby + dy;
             }
-            out[n].x = cbx; out[n].y = cby; out[n].r = STICK_R(1); out[n].round = 2; out[n].pressed = 0; out[n].label[0] = 0; n++;
-            out[n].x = ckx; out[n].y = cky; out[n].r = KNOB_R(1); out[n].round = 1; out[n].pressed = ckx != cbx || cky != cby; snprintf(out[n].label, sizeof out[n].label, "RS"); n++;
+            out[n].x = cbx; out[n].y = cby; out[n].r = STICK_R(1); out[n].round = 2; out[n].pressed = 0; out[n].label[0] = 0; out[n].icon = 0; n++;
+            out[n].x = ckx; out[n].y = cky; out[n].r = KNOB_R(1); out[n].round = 1; out[n].pressed = ckx != cbx || cky != cby; snprintf(out[n].label, sizeof out[n].label, "RS"); out[n].icon = 0; n++;
         }
     }
     *opacity = g_cfg.opacity;

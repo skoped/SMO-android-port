@@ -16,8 +16,13 @@ void android_window_changed(void *window);
 int android_window_generation(void);
 void *android_window_current(void);
 
-/* nnpad_android.c -> the renderer: the touch controls to draw (normalised window coordinates) */
-typedef struct { float x, y, r; int round, pressed; char label[4]; } TouchShape;
+/* nnpad_android.c -> the renderer: the touch controls to draw (normalised window coordinates). skoped fork: `icon` is
+ * the action illustration the button shows (0 = use label); the port picks it from the player's current action. */
+typedef struct { float x, y, r; int round, pressed; char label[4]; int icon; } TouchShape;
 int android_touch_shapes(TouchShape *out, int max, float *opacity);   /* 0 when nothing is to be drawn */
 void android_touch_aspect(float aspect);                              /* the renderer: width / height of the window */
+/* skoped fork, adaptive controls: hide the game controls while a menu or the loading screen holds the game, and tell the
+ * controls what the player is doing (0 normal, 1 Cappy away, 2 T-Rex, 3 Bullet Bill, 4 Cheep Cheep, 5 frog). */
+void android_controls_set_hidden(int hidden);
+void android_controls_set_game(int state);
 #endif
