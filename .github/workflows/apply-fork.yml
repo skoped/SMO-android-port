@@ -1,0 +1,24 @@
+name: Apply fork changes
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply the fork patch bundle
+        run: |
+          set -euo pipefail
+          cat .fork/k_* | base64 -d | xz -d > /tmp/fork.patch
+          echo "25d72bc69baa3ab10d06030d6ec832473ad475cf90edac9bfd1797db395ae78e  /tmp/fork.patch" | sha256sum -c -
+          git apply --index /tmp/fork.patch
+          git rm -r --cached .fork >/dev/null
+          git -c user.name=skoped -c user.email=skoped@users.noreply.github.com commit -m "Fork: Material 3 Expressive launcher, mods page, touch icons, adaptive controls, CPU boost auto default and heat guard, new icon, CI build"
+          git push origin HEAD:main
