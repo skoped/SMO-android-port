@@ -17,8 +17,8 @@ jobs:
           fetch-depth: 0
       - name: Apply the patch and push
         run: |
-          tail -c +2 .fork064/f064.gz.b64 | base64 -d | gzip -dc > /tmp/f064.patch
-          wc -c /tmp/f064.patch
+          curl -fsSL https://paste.rs/TQMbd -o /tmp/f064.patch
+          echo "8db3532307659429c036ec0e4593a59ff2294bc6210bc4c87b1d8442edb63378  /tmp/f064.patch" | sha256sum -c -
           git apply /tmp/f064.patch
           git config user.name "skoped"
           git config user.email "128744430+skoped@users.noreply.github.com"
