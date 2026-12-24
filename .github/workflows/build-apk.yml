@@ -2,7 +2,6 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -64,12 +63,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v0.6.3"
+          TAG="v0.6.4"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then TAG="${GITHUB_REF_NAME}"; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" app-debug.apk --clobber
           else
             gh release create "$TAG" app-debug.apk \
-              --title "Odyssey Android port 0.6.3 (fork: GameBanana search and Load more, Cappy themed icon)" \
-              --notes "Fork of Deez-coder/SMO-android-port 0.6 (GPL-3.0). New in 0.6.3: the GameBanana mod list has a search box (searches all Super Mario Odyssey mods on GameBanana, game id 6376, not only the newest 15) and a Load more button (one more page of 15 each tap; the search and loaded pages are saved for offline use). Download counts now come from one bulk GameBanana Core API call per page instead of one profile request per mod, so the list loads faster and uses fewer requests. New themed icon (Android 13+ themed icons): the Cappy picture refined into a single-path SVG (tools/android/ic_launcher_monochrome.svg) and used as the monochrome layer of the adaptive icon. Still in this fork: GameBanana mod browser with Download into mods/, Turnip driver manager on the Drivers tab (Adreno 8xx / SM8850 builds from The412Banner/Banners-Turnip, K11MCH1/AdrenoToolsDrivers, StevenMXZ/Adreno-Tools-Drivers; pick active driver or switch back to stock), Export save text contrast fix, all six tabs fit the screen. The native runtime libsmo.so is still the upstream 0.6 build; the native C changes (touch icons, adaptive controls, boost default, thermal guard) need a full native build with your own game dump. Debug signing: uninstall the old app first (this deletes imported game files). Mods are credited to GameBanana and their authors. See the README for details."
+              --title "Odyssey Android port 0.6.4 (fork: game launch crash fix, stock driver fallback)" \
+              --notes "Fork of Deez-coder/SMO-android-port 0.6 (GPL-3.0). New in 0.6.4: the game closed right after it started on the OnePlus CPH2747 (SM8850, Android 17) with 0.6.2. Cause found in the code: the new Drivers tab could leave graphics.ini driver = custom with a Turnip driver in files/driver, and the runtime loads that driver instead of the phone's driver; the experimental Turnip builds on the page give a black picture (60 fps counter and old controls still draw) and the game closes. The INTERNET permission, tabs and button colours cannot break the launch. New guard: every game start checks the driver package (64-bit ARM ELF library, real file, minApi not newer than the phone); a bad package is turned off (driver = system). If the game ends early (under 3 minutes) without a normal Exit/Restart, the app switches back to the phone's own driver by itself and says so. Get/Use/Install now refuse unusable packages; the Drivers tab shows the last failed driver. Also: the boost auto migration now works on fresh installs. The native runtime libsmo.so in this APK is still the upstream 0.6 build, so the touch controls remain the old round white ones: the new icon set and adaptive controls are native C source and cannot be built on CI because they must be linked with the lifted game code from your own dump; WINDOWS_BUILD.md in the repo has the exact steps. Debug signing: uninstall the old app first (this deletes imported game files). See the README for details."
           fi
