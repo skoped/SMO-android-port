@@ -1,0 +1,26 @@
+name: Apply 0.6.3 patch
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply the 0.6.3 patch on main
+        run: |
+          set -euo pipefail
+          cat .fork063/p0 .fork063/p1 .fork063/p2 .fork063/p3 > "$RUNNER_TEMP/up.xz"
+          xz -dc "$RUNNER_TEMP/up.xz" > "$RUNNER_TEMP/up.patch"
+          git apply --check "$RUNNER_TEMP/up.patch"
+          git apply "$RUNNER_TEMP/up.patch"
+          git config user.name "skoped"
+          git config user.email "128744430+skoped@users.noreply.github.com"
+          git add .github/workflows/build-apk.yml README.md android/AndroidManifest.xml android/java/com/mobileodyssey/game/LauncherActivity.java tools/android/make_icon.py tools/android/ic_launcher_monochrome.svg
+          git commit -m "0.6.3: GameBanana search and Load more, bulk download counts, Cappy themed icon"
+          git push
