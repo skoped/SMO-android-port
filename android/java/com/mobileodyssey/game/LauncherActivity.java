@@ -60,6 +60,11 @@ public class LauncherActivity extends Activity {
     static final int REQ_GAME = 1, REQ_DRIVER = 2, REQ_MOD = 3, REQ_KEYS = 4, REQ_PACKAGE = 5, REQ_SAVE_OUT = 6, REQ_SAVE_IN = 7, REQ_LOGS = 8, REQ_BENCH = 9, REQ_MOD_FOLDER = 10;
     static final int DIS_BG = 0xFF3A2F38, DIS_TXT = 0xFFE8DEE2;
     volatile boolean gbTried, gbOffline, drvTried, drvOffline;
+    /* GameBanana list state: the active search ("" = newest mods), the last loaded page, if more pages exist,
+     * if a request runs, and a counter so an older answer is dropped when a newer request replaced it. */
+    volatile String gbQuery = "";
+    volatile int gbPage = 1, gbGen;
+    volatile boolean gbMore, gbLoading;
     final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
     java.util.Map<String, byte[]> keys;                  /* the parsed prod.keys while an NSP / XCI import runs (the file stays in keysFile()) */
     static final String[] TABS = {"Game", "Graphics", "Controls", "Advanced", "Mods", "Drivers"};
@@ -204,6 +209,8 @@ public class LauncherActivity extends Activity {
             case 4: modsPage(); break;
             default: driversPage(); break;
         }
+        content.setFocusableInTouchMode(true);
+        content.requestFocus();                         /* the search box must not pop up the keyboard by itself */
         if (changed && content != null) {                    /* M3 Expressive motion: the page rises and fades in */
             content.setAlpha(0f);
             content.setTranslationY(dp(18));
@@ -746,12 +753,40 @@ public class LauncherActivity extends Activity {
                 + "install it into the list above. The list and cover pictures are saved for offline use. Mods are credited "
                 + "to GameBanana and to their authors.", 13, DIM, 400));
         gb.addView(space(8));
-        gbLoadList(false);
-        if (gbOffline) {
-            TextView off = text("Offline: showing the saved list. Downloads need a connection.", 12, WARN, 700);
-            off.setPadding(0, dp(4), 0, dp(6));
-            gb.addView(off);
+        if (!gbTried) {                                   /* back on the page: restore the search and page saved last time */
+            JSONObject meta = cachedObject("gb_mods_meta.json");
+            if (meta != null) {
+                gbQuery = meta.optString("query", "");
+                gbPage = Math.max(1, meta.optInt("page", 1));
+                gbMore = meta.optBoolean("more", false);
+            }
         }
+        final String q0 = gbQuery == null ? "" : gbQuery;
+        final android.widget.EditText search = new android.widget.EditText(this);
+        search.setSingleLine(true);
+        search.setHint("Search mods");
+        search.setHintTextColor(DIM);
+        search.setTextColor(TEXT);
+        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        search.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        search.setBackground(round(SURF3, 18));
+        search.setPadding(dp(14), 0, dp(14), 0);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        search.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (!q0.isEmpty()) { search.setText(q0); search.setSelection(search.length()); }
+        search.setOnEditorActionListener((v, actionId, ev) -> { gbSearch(search.getText().toString()); return true; });
+        LinearLayout srow = new LinearLayout(this);
+        srow.setGravity(Gravity.CENTER_VERTICAL);
+        srow.addView(search, new LinearLayout.LayoutParams(0, dp(48), 1));
+        Button go = button("Search", ACCENT2);
+        go.setTextSize(13);
+        go.setPadding(dp(12), dp(4), dp(12), dp(4));
+        go.setOnClickListener(v -> gbSearch(search.getText().toString()));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(94), dp(46));
+        glp.setMargins(dp(8), 0, 0, 0);
+        srow.addView(go, glp);
+        gb.addView(srow);
+        gb.addView(space(8));
         LinearLayout acts = new LinearLayout(this);
         Button ref = button("Refresh", SURF3);
         ref.setOnClickListener(v -> gbLoadList(true));
@@ -762,15 +797,34 @@ public class LauncherActivity extends Activity {
         wlp.setMargins(dp(6), 0, 0, 0);
         acts.addView(web, wlp);
         gb.addView(acts);
+        if (gbOffline) {
+            TextView off = text("Offline: showing the saved list. Search, Load more and downloads need a connection.", 12, WARN, 700);
+            off.setPadding(0, dp(4), 0, dp(6));
+            gb.addView(off);
+        }
         JSONArray cached = cachedArray("gb_mods.json");
         if (cached == null || cached.length() == 0) {
             gb.addView(space(10));
-            gb.addView(text(gbTried ? "No mods loaded yet. Tap Refresh to try again." : "Loading the mod list…", 13, DIM, 500));
-        } else for (int i = 0; i < cached.length(); i++) {
-            JSONObject mo = cached.optJSONObject(i);
-            if (mo != null) gb.addView(gbModRow(mo));
+            String msg = gbLoading ? "Loading the mod list…"
+                    : !q0.isEmpty() ? "No mods found for \"" + q0 + "\". Clear the box and tap Search to see the newest mods."
+                    : gbTried ? "No mods loaded yet. Tap Refresh to try again." : "Loading the mod list…";
+            gb.addView(text(msg, 13, DIM, 500));
+        } else {
+            for (int i = 0; i < cached.length(); i++) {
+                JSONObject mo = cached.optJSONObject(i);
+                if (mo != null) gb.addView(gbModRow(mo));
+            }
+            gb.addView(space(8));
+            if (gbLoading) {
+                gb.addView(text("Loading…", 13, DIM, 500));
+            } else if (gbMore) {                          /* more pages exist on GameBanana */
+                Button more = button("Load more", SURF3);
+                more.setOnClickListener(v -> gbLoadMore());
+                gb.addView(more, new LinearLayout.LayoutParams(-1, dp(46)));
+            }
         }
         content.addView(gb);
+        gbLoadList(false);                                /* first visit: load page 1 in the background */
 
         LinearLayout p = card();
         p.addView(header("Mod folder"));
@@ -1066,7 +1120,7 @@ public class LauncherActivity extends Activity {
      * (checked with /apiv11/Util/Game/NameMatch?_sName=Super%20Mario%20Odyssey). The list and the cover pictures are
      * kept under files/cache/ so the page works offline; downloads need a connection. Mods belong to their authors. */
     static final int GB_GAME = 6376;
-    static final String GB_API = "https://gamebanana.com/apiv11", GB_UA = "OdysseyAndroidPort/0.6.2";
+    static final String GB_API = "https://gamebanana.com/apiv11", GB_UA = "OdysseyAndroidPort/0.6.3";
     File cacheDir() { File d = new File(root, "cache"); d.mkdirs(); return d; }
 
     JSONArray cachedArray(String name) {
@@ -1078,6 +1132,18 @@ public class LauncherActivity extends Activity {
         try {
             File t = new File(cacheDir(), name + ".tmp");
             try (OutputStream o = new FileOutputStream(t)) { o.write(a.toString().getBytes(StandardCharsets.UTF_8)); }
+            t.renameTo(new File(cacheDir(), name));
+        } catch (Exception ignored) { }
+    }
+    JSONObject cachedObject(String name) {
+        File f = new File(cacheDir(), name);
+        if (!f.isFile()) return null;
+        try { return new JSONObject(new String(readAll(new FileInputStream(f)), StandardCharsets.UTF_8)); } catch (Exception e) { return null; }
+    }
+    void saveObject(String name, JSONObject o) {
+        try {
+            File t = new File(cacheDir(), name + ".tmp");
+            try (OutputStream os = new FileOutputStream(t)) { os.write(o.toString().getBytes(StandardCharsets.UTF_8)); }
             t.renameTo(new File(cacheDir(), name));
         } catch (Exception ignored) { }
     }
@@ -1103,15 +1169,40 @@ public class LauncherActivity extends Activity {
         try (InputStream in = c.getInputStream(); OutputStream os = new FileOutputStream(out)) { pipe(in, os); }
     }
 
-    void gbLoadList(boolean force) {
+    /* "  spaces  " -> "spaces", at most 60 characters (the search field limit). */
+    static String cleanQuery(String s) {
+        String q = s == null ? "" : s.trim().replaceAll("\\s+", " ");
+        return q.length() > 60 ? q.substring(0, 60) : q;
+    }
+    void gbLoadList(boolean force) {                      /* force = Refresh: page 1 again */
+        if (gbLoading) return;
         if (gbTried && !force) return;
+        gbFetch(gbQuery == null ? "" : gbQuery, 1, false, force);
+    }
+    void gbSearch(String text) {                          /* empty text = back to the newest mods */
+        gbFetch(cleanQuery(text), 1, false, true);
+    }
+    void gbLoadMore() {
+        if (gbLoading || !gbMore) return;
+        gbFetch(gbQuery == null ? "" : gbQuery, gbPage + 1, true, true);
+    }
+    /* One page (15 records): the newest mods (Subfeed) or the results of a search (Util/Search/Results).
+     * append = add the page to the saved list (Load more). redraw = the page shows "Loading…" at once. */
+    void gbFetch(final String q, final int page, final boolean append, final boolean redraw) {
+        final int gen = ++gbGen;
         gbTried = true;
+        gbLoading = true;
+        if (redraw) show(4);
         new Thread(() -> {
-            boolean ok = false;
+            boolean ok = false, more = false;
+            final JSONArray got = new JSONArray();
             try {
-                JSONObject sub = new JSONObject(new String(httpGet(GB_API + "/Game/" + GB_GAME + "/Subfeed?_nPage=1&_nPerpage=15&_sSort=default"), StandardCharsets.UTF_8));
-                JSONArray recs = sub.optJSONArray("_aRecords");
-                List<JSONObject> mods = new ArrayList<>();
+                String url = q.isEmpty()
+                        ? GB_API + "/Game/" + GB_GAME + "/Subfeed?_nPage=" + page + "&_nPerpage=15&_sSort=default"
+                        : GB_API + "/Util/Search/Results?_sModelName=Mod&_sSearchString=" + Uri.encode(q) + "&_idGameRow=" + GB_GAME + "&_nPage=" + page;
+                JSONObject res = new JSONObject(new String(httpGet(url), StandardCharsets.UTF_8));
+                JSONArray recs = res.optJSONArray("_aRecords");
+                JSONObject md = res.optJSONObject("_aMetadata");
                 if (recs != null) for (int i = 0; i < recs.length(); i++) {
                     JSONObject r = recs.optJSONObject(i);
                     if (r == null || !"Mod".equals(r.optString("_sModelName"))) continue;
@@ -1137,28 +1228,66 @@ public class LauncherActivity extends Activity {
                     }
                     m.put("cover", cover);
                     m.put("dl", -1);
-                    mods.add(m);
+                    got.put(m);
                 }
-                /* download counts are on each mod's profile page; a small pool keeps the page load short */
-                List<java.util.concurrent.Future<?>> fs = new ArrayList<>();
-                for (JSONObject m : mods) {
-                    final JSONObject mm = m;
-                    fs.add(pool.submit(() -> {
-                        try {
-                            JSONObject p = new JSONObject(new String(httpGet(GB_API + "/Mod/" + mm.getInt("id") + "/ProfilePage"), StandardCharsets.UTF_8));
-                            mm.put("dl", p.optInt("_nDownloadCount", -1));
-                        } catch (Exception ignored) { }
-                    }));
-                }
-                for (java.util.concurrent.Future<?> f : fs) try { f.get(20, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) { }
-                JSONArray out = new JSONArray();
-                for (JSONObject m : mods) out.put(m);
-                saveArray("gb_mods.json", out);
+                /* _bIsComplete: this was the last page; the Subfeed also holds non-Mod rows, so look at the raw count */
+                more = recs != null && recs.length() > 0 && !(md != null && md.optBoolean("_bIsComplete", false));
+                gbFillCounts(got);
                 ok = true;
             } catch (Exception ignored) { }
-            gbOffline = !ok;
-            runOnUiThread(() -> { if (!isFinishing() && !isDestroyed() && tab == 4) show(4); });
+            final boolean fok = ok, fmore = more;
+            runOnUiThread(() -> {
+                if (gen != gbGen) return;                 /* a newer search or refresh replaced this request */
+                gbLoading = false;
+                gbOffline = !fok;
+                if (fok) {
+                    JSONArray out = new JSONArray();
+                    java.util.Set<Integer> seen = new java.util.HashSet<>();
+                    if (append) {
+                        JSONArray old = cachedArray("gb_mods.json");
+                        if (old != null) for (int i = 0; i < old.length(); i++) {
+                            JSONObject o = old.optJSONObject(i);
+                            if (o != null && seen.add(o.optInt("id", -1))) out.put(o);
+                        }
+                    }
+                    for (int i = 0; i < got.length(); i++) {
+                        JSONObject o = got.optJSONObject(i);
+                        if (o != null && seen.add(o.optInt("id", -1))) out.put(o);
+                    }
+                    gbQuery = q;
+                    gbPage = Math.max(1, page);
+                    gbMore = fmore;
+                    saveArray("gb_mods.json", out);
+                    JSONObject meta = new JSONObject();
+                    try { meta.put("query", gbQuery).put("page", gbPage).put("more", gbMore); } catch (Exception ignored) { }
+                    saveObject("gb_mods_meta.json", meta);
+                }
+                if (!isFinishing() && !isDestroyed() && tab == 4) show(4);
+            });
         }, "gb-list").start();
+    }
+    /* Download counts for a whole page in one request: GameBanana's Core API answers [[count], ...] in the order of
+     * the ids given. Before, every mod cost its own ProfilePage request (up to 15 calls per page). */
+    static void gbFillCounts(JSONArray mods) {
+        try {
+            StringBuilder sb = new StringBuilder("https://api.gamebanana.com/Core/Item/Data?");
+            List<JSONObject> targets = new ArrayList<>();
+            for (int i = 0; i < mods.length(); i++) {
+                JSONObject m = mods.optJSONObject(i);
+                int id = m != null ? m.optInt("id", -1) : -1;
+                if (id <= 0) continue;
+                targets.add(m);
+                sb.append("itemtype%5B%5D=Mod&itemid%5B%5D=").append(id).append("&fields%5B%5D=downloads&");
+            }
+            if (targets.isEmpty()) return;
+            sb.append("format=json");
+            JSONArray rows = new JSONArray(new String(httpGet(sb.toString()), StandardCharsets.UTF_8));
+            for (int i = 0; i < targets.size() && i < rows.length(); i++) {
+                Object v = rows.opt(i);
+                if (v instanceof JSONArray && ((JSONArray) v).length() > 0) v = ((JSONArray) v).opt(0);
+                if (v instanceof Number) targets.get(i).put("dl", ((Number) v).intValue());
+            }
+        } catch (Exception ignored) {                      /* no counts this time: the rows show "downloads: —" */ }
     }
     void gbImage(ImageView iv, JSONObject m) {
         final int id = m.optInt("id");

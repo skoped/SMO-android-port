@@ -42,12 +42,18 @@ Mod format (same as upstream `runtime/nnfs.c` `mods_load`): each mod is a folder
 ### 6b. GameBanana mod browser (0.6.2)
 
 The Mods tab also lists Super Mario Odyssey mods from [GameBanana](https://gamebanana.com/games/6376) (game id 6376, checked with the public API `Util/Game/NameMatch`).
-- Each row shows the cover picture, the mod name, the author, the category and the download count (from the mod's profile page).
+- Each row shows the cover picture, the mod name, the author, the category and the download count.
 - **Download** asks the GameBanana API for the mod's file list, downloads the chosen `.zip` and installs it into `mods/` with the same code as the manual `.zip` install (flat files or one top folder). The installed mod then shows in the installed list with its on/off switch and Remove.
 - If a mod has more than one file, a dialog lets you pick one; the mod is then stored as `mods/<mod name> - <file name>/`.
 - The mod list and cover pictures are cached in `files/cache/` for offline use. Manual install (zip and folder) stays.
 - Mods belong to their authors; GameBanana is credited on the page with an **Open GameBanana** button.
 - The app now asks for the `INTERNET` permission for this page and the Drivers page.
+
+### 6e. GameBanana search, Load more, lighter download counts (0.6.3)
+- **Search box:** type words and tap **Search** (or the keyboard's search key) to search all Super Mario Odyssey mods on GameBanana, not only the newest 15. It uses `Util/Search/Results?_sModelName=Mod&_sSearchString=…&_idGameRow=6376`. An empty box and Search go back to the newest mods.
+- **Load more:** each tap loads the next page of 15 from `Game/6376/Subfeed` and adds it to the list below (duplicate mods are skipped). The button hides when GameBanana says the last page was reached (`_aMetadata._bIsComplete`).
+- **Search and pages are cached:** `files/cache/gb_mods.json` holds the list and `files/cache/gb_mods_meta.json` the search text, page and "more" flag, so the page reopens as you left it (also offline).
+- **Lighter download counts:** one `api.gamebanana.com/Core/Item/Data` call per page returns the download count of every mod on the page (up to 15 in one request). Before, each mod needed its own `Mod/{id}/ProfilePage` request. If the count call fails, the rows show "downloads: —" and the list still loads.
 
 ### 6c. Turnip driver manager from GitHub (0.6.2)
 
@@ -61,9 +67,13 @@ The port already has the hook: `runtime/android/android_driver.c` loads a custom
 - **Export save… button:** the text colour now follows the button state: dark text on the mint pill when enabled, pale text on a dark grey pill when disabled. The same rule applies to every button, including Play.
 - **Tab row:** all six tabs (Game, Graphics, Controls, Advanced, Mods, Drivers) share the screen width and shrink their text a little when the font is large, so "Advanced" is no longer clipped at the right edge.
 
+### 6f. Themed icon: Cappy (0.6.3)
+- The attached Cappy picture (Super Mario Odyssey) was redrawn as clean vector art and saved as `tools/android/ic_launcher_monochrome.svg`: one flat black path on a transparent background, viewBox 108 x 108, fitted to the 66 dp safe circle.
+- `tools/android/make_icon.py` now writes `drawable/ic_launcher_monochrome.xml` (Android vector drawable with the same path) and adds `<monochrome android:drawable="@drawable/ic_launcher_monochrome" />` to `mipmap-anydpi-v26/ic_launcher.xml`. Android 13+ launchers use it for **Themed icons** and tint it with the wallpaper colours. The normal (non-themed) icon is unchanged.
+
 ### 6. App icon
 
-`tools/android/make_icon.py` now draws a clean, flat placeholder: a bold coral ring and a mint dot on a deep plum field. It is a normal adaptive icon: one background PNG + one foreground PNG per density (`mipmap-mdpi` ... `mipmap-xxxhdpi`) plus `mipmap-anydpi-v26/ic_launcher.xml`. To swap it, edit the colours/drawing in `background()` and `foreground()`, or set `SMO_ICON=/path/picture.png` (with transparency) to put your own picture in the middle. Manifest version bumped to 0.6.1 (66).
+`tools/android/make_icon.py` draws a clean, flat placeholder: a bold coral ring and a mint dot on a deep plum field. It is a normal adaptive icon: one background PNG + one foreground PNG per density (`mipmap-mdpi` ... `mipmap-xxxhdpi`), the themed layer (`drawable/ic_launcher_monochrome.xml`, from the Cappy SVG) and `mipmap-anydpi-v26/ic_launcher.xml`. To swap the normal icon, edit the colours/drawing in `background()` and `foreground()`, or set `SMO_ICON=/path/picture.png` (with transparency) to put your own picture in the middle. Manifest version bumped to 0.6.3 (68).
 
 ### What the CI APK contains (important)
 
@@ -71,7 +81,7 @@ The lifted game code that `libsmo.so` is built from (`build/android/lift/main/*.
 1. downloads the upstream release `b0.6` asset `odyssey-0.6.apk`,
 2. takes its `lib/arm64-v8a/*.so` (native runtime + libadrenotools hooks),
 3. builds the fork's launcher with `tools/android/build_apk.py --abi arm64-v8a`,
-4. publishes `app-debug.apk` as a GitHub release (tag `v0.6.1-m3`) and as a workflow artifact.
+4. publishes `app-debug.apk` as a GitHub release (tag `v0.6.3`) and as a workflow artifact.
 
 **Therefore the CI APK has the new launcher, Mods page, Material 3 screens, boost default/migration in the launcher and the new icon, but the native runtime is the upstream 0.6 one.** The native C changes (icon set, new thumb layout, adaptive controls, boost default in the runtime, thermal guard) are in the source only and become active when you build the native runtime yourself with your own game dump (see `BUILDING.md` and `tools/android/build_runtime.py`; `tools/android/build_apk.py` then uses your `libsmo.so`).
 
