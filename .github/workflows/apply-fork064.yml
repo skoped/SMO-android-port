@@ -1,0 +1,25 @@
+name: Apply fork 0.6.4 patch
+
+on:
+  push:
+    paths:
+      - '.fork064/ready'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply the patch and push
+        run: |
+          git apply .fork064/f064.patch
+          git config user.name "skoped"
+          git config user.email "128744430+skoped@users.noreply.github.com"
+          git add README.md WINDOWS_BUILD.md android/AndroidManifest.xml android/java/com/mobileodyssey/game/GameActivity.java android/java/com/mobileodyssey/game/LauncherActivity.java
+          git commit -m "0.6.4: game launch crash fix (driver guard, stock fallback), Windows build doc"
+          git push origin HEAD:main
