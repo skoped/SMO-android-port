@@ -64,12 +64,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v0.6.2"
+          TAG="v0.6.3"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then TAG="${GITHUB_REF_NAME}"; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" app-debug.apk --clobber
           else
             gh release create "$TAG" app-debug.apk \
-              --title "Odyssey Android port 0.6.2 (fork: GameBanana mods, Turnip driver manager, UI fixes)" \
-              --notes "Fork of Deez-coder/SMO-android-port 0.6 (GPL-3.0). New in 0.6.2: Mods page browses Super Mario Odyssey mods from GameBanana (game id 6376; cover, author, category, downloads; Download installs into mods/; list and covers cached offline; manual install kept). New Drivers tab lists Mesa Turnip builds for Adreno 8xx / SM8850 from The412Banner/Banners-Turnip, K11MCH1/AdrenoToolsDrivers and StevenMXZ/Adreno-Tools-Drivers; download, pick the active driver, switch back to the stock driver. The port already loads custom drivers through libadrenotools (files/driver). UI fixes: Export save text contrast in enabled and disabled states; all six tabs fit the screen without clipping. The native runtime libsmo.so is still the upstream 0.6 build; the native C changes (touch icons, adaptive controls, boost default, thermal guard) need a full native build with your own game dump. Debug signing: uninstall the old app first (this deletes imported game files). Mods are credited to GameBanana and their authors. See the README for details."
+              --title "Odyssey Android port 0.6.3 (fork: GameBanana search and Load more, Cappy themed icon)" \
+              --notes "Fork of Deez-coder/SMO-android-port 0.6 (GPL-3.0). New in 0.6.3: the GameBanana mod list has a search box (searches all Super Mario Odyssey mods on GameBanana, game id 6376, not only the newest 15) and a Load more button (one more page of 15 each tap; the search and loaded pages are saved for offline use). Download counts now come from one bulk GameBanana Core API call per page instead of one profile request per mod, so the list loads faster and uses fewer requests. New themed icon (Android 13+ themed icons): the Cappy picture refined into a single-path SVG (tools/android/ic_launcher_monochrome.svg) and used as the monochrome layer of the adaptive icon. Still in this fork: GameBanana mod browser with Download into mods/, Turnip driver manager on the Drivers tab (Adreno 8xx / SM8850 builds from The412Banner/Banners-Turnip, K11MCH1/AdrenoToolsDrivers, StevenMXZ/Adreno-Tools-Drivers; pick active driver or switch back to stock), Export save text contrast fix, all six tabs fit the screen. The native runtime libsmo.so is still the upstream 0.6 build; the native C changes (touch icons, adaptive controls, boost default, thermal guard) need a full native build with your own game dump. Debug signing: uninstall the old app first (this deletes imported game files). Mods are credited to GameBanana and their authors. See the README for details."
           fi
