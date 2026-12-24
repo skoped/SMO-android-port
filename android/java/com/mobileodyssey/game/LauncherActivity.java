@@ -164,7 +164,7 @@ public class LauncherActivity extends Activity {
             @Override public void run() {
                 if (isFinishing()) return;
                 if (gameProcessAlive() && android.os.SystemClock.uptimeMillis() - t0 < 8000) { h.postDelayed(this, 100); return; }
-                startActivity(new Intent(LauncherActivity.this, GameActivity.class));
+                startGame();
             }
         });
     }
@@ -177,7 +177,7 @@ public class LauncherActivity extends Activity {
 
     @Override protected void onDestroy() { pool.shutdownNow(); super.onDestroy(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); }
-    @Override protected void onResume() { super.onResume(); benchFinish(); if (content != null) show(tab); }
+    @Override protected void onResume() { super.onResume(); benchFinish(); driverTrialCheck(); if (content != null) show(tab); }
 
     /* skoped fork, one-time migration: Android used to default CPU boost to "on" (Always), the warmest setting. That made
      * the phone hot and then Android slowed the whole phone down (upstream issue 23). An existing graphics.ini that still
@@ -185,7 +185,9 @@ public class LauncherActivity extends Activity {
     void migrateExpressiveDefaults() {
         File marker = new File(config, ".m3_defaults");
         if (marker.exists()) return;
-        Ini g = new Ini(new File(config, "graphics.ini"));
+        File gi = new File(config, "graphics.ini");
+        if (!gi.exists()) return;                    /* 0.6.4: the runtime writes graphics.ini on the first game start: migrate on the next launcher start */
+        Ini g = new Ini(gi);
         if ("on".equalsIgnoreCase(g.get("boost", null))) g.set("boost", "auto");
         try (OutputStream o = new FileOutputStream(marker)) { o.write("1\n".getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) { }
     }
@@ -294,7 +296,7 @@ public class LauncherActivity extends Activity {
         play.setTextSize(19);
         play.setTypeface(Typeface.create("sans-serif", 800));
         play.setEnabled(have);
-        play.setOnClickListener(v -> { if (archOk()) vulkanOk(() -> startActivity(new Intent(this, GameActivity.class))); });
+        play.setOnClickListener(v -> { if (!archOk()) return; String bad = guardDriver(); if (bad != null) toast("Custom driver turned off: " + bad); vulkanOk(this::startGame); });
         hero.addView(play, new LinearLayout.LayoutParams(-1, dp(68)));
         TextView hint = text(have ? "Resolution " + resTxt + " · More options in the Graphics tab" : "Add your own game files below to start.", 12, DIM, 500);
         hint.setGravity(Gravity.CENTER);
@@ -861,7 +863,7 @@ public class LauncherActivity extends Activity {
             importPackage(u);
         }
         else if (req == REQ_GAME) importGame(u);
-        else if (req == REQ_DRIVER) background("Installing the driver…", () -> unzip(u, new File(root, "driver"), true), () -> show(5));
+        else if (req == REQ_DRIVER) background("Installing the driver…", () -> installDriverZip(u), () -> show(5));
         else if (req == REQ_MOD) background("Installing the mod…", () -> installModZip(u, modName(u)), () -> show(4));
         else if (req == REQ_MOD_FOLDER) background("Installing the mod folder…", () -> installModFolder(u), () -> show(4));
         else if (req == REQ_SAVE_OUT) background("Exporting the save…", () -> exportSave(u), () -> toast("Save exported"));
@@ -923,7 +925,10 @@ public class LauncherActivity extends Activity {
                 .append("chip ").append(android.os.Build.SOC_MANUFACTURER).append(' ').append(android.os.Build.SOC_MODEL).append('\n')
                 .append("abi ").append(String.join(" ", android.os.Build.SUPPORTED_ABIS)).append('\n')
                 .append("custom driver ").append(customDriverName()).append('\n')
-                .append("game files ").append(gameInstalled() ? "installed" : "missing").append('\n');
+                .append("graphics driver ").append(driverStatus()).append('\n');
+            String failedDrv = driverFailedNote();
+            if (!failedDrv.isEmpty()) info.append("driver failed ").append(failedDrv).append('\n');
+            info.append("game files ").append(gameInstalled() ? "installed" : "missing").append('\n');
             z.putNextEntry(new ZipEntry("info.txt"));
             z.write(info.toString().getBytes(StandardCharsets.UTF_8));
             z.closeEntry();
@@ -1120,7 +1125,7 @@ public class LauncherActivity extends Activity {
      * (checked with /apiv11/Util/Game/NameMatch?_sName=Super%20Mario%20Odyssey). The list and the cover pictures are
      * kept under files/cache/ so the page works offline; downloads need a connection. Mods belong to their authors. */
     static final int GB_GAME = 6376;
-    static final String GB_API = "https://gamebanana.com/apiv11", GB_UA = "OdysseyAndroidPort/0.6.3";
+    static final String GB_API = "https://gamebanana.com/apiv11", GB_UA = "OdysseyAndroidPort/0.6.4";
     File cacheDir() { File d = new File(root, "cache"); d.mkdirs(); return d; }
 
     JSONArray cachedArray(String name) {
@@ -1531,7 +1536,9 @@ public class LauncherActivity extends Activity {
                 deleteTree(dest);
                 unzipFile(tmp, dest);
                 File[] k = dest.listFiles();
-                if (k == null || k.length == 0) throw new java.io.IOException("the zip had no files");
+                if (k == null || k.length == 0) { deleteTree(dest); throw new java.io.IOException("the zip had no files"); }
+                String[] why = new String[1];
+                if (driverLib(dest, why) == null) { deleteTree(dest); throw new java.io.IOException("not an AdrenoTools driver package: " + why[0]); }
                 ok[0] = true;
             } finally { tmp.delete(); }
         }, () -> {
@@ -1539,9 +1546,21 @@ public class LauncherActivity extends Activity {
             if (tab == 5) show(5);
         });
     }
+    /* 0.6.4: the installed package must be usable before it is made active. */
+    void installDriverZip(Uri zip) throws Exception {
+        File d = new File(root, "driver");
+        deleteTree(d);
+        unzip(zip, d, true);
+        String[] why = new String[1];
+        if (driverLib(d, why) == null) { deleteTree(d); throw new java.io.IOException("not an AdrenoTools driver package: " + why[0]); }
+        new Ini(new File(config, "graphics.ini")).set("driver", "custom");
+        new File(root, DRIVER_FAILED).delete();
+    }
     void driverActivate(File dir) {
         final boolean[] ok = {false};
         background("Switching the driver…", () -> {
+            String[] why = new String[1];
+            if (driverLib(dir, why) == null) throw new java.io.IOException("this is not a usable AdrenoTools driver package: " + why[0]);
             File dest = new File(root, "driver");
             deleteTree(dest);
             copyDir(dir, dest);
@@ -1550,6 +1569,7 @@ public class LauncherActivity extends Activity {
         }, () -> {
             if (ok[0]) {
                 new Ini(new File(config, "graphics.ini")).set("driver", "custom");
+                new File(root, DRIVER_FAILED).delete();
                 toast("Active driver: " + driverLabel(dir) + " (used at the next game start)");
             }
             if (tab == 5) show(5);
@@ -1599,6 +1619,9 @@ public class LauncherActivity extends Activity {
     void driversPage() {
         Ini g = new Ini(new File(config, "graphics.ini"));
         boolean custom = !"phone's own".equals(driverStatus());
+        String[] pwhy = new String[1];
+        File pdir = new File(root, "driver");
+        boolean pkgBad = pdir.isDirectory() && driverLib(pdir, pwhy) == null;
         content.addView(note("Snapdragon phones can use a custom Vulkan driver (Mesa Turnip). Other phones (MediaTek, Exynos) "
                 + "always use their own driver."));
         LinearLayout c = card();
@@ -1606,7 +1629,19 @@ public class LauncherActivity extends Activity {
         c.addView(statusLine("Active", driverStatus(), custom ? ACCENT2 : DIM));
         c.addView(text("The port loads a custom Vulkan driver from its own data folder (files/driver, through libadrenotools; "
                 + "runtime/android/android_driver.c). The choice is graphics.ini driver = custom / system. A driver change "
-                + "takes effect the next time the game starts.", 12, DIM, 400));
+                + "takes effect the next time the game starts. If a custom driver makes the game close right after it starts, "
+                + "the app switches back to the phone's own driver by itself.", 12, DIM, 400));
+        if (pkgBad) {
+            TextView bad = text("The package in files/driver cannot be used (" + pwhy[0] + "). The phone's own driver is used.", 12, WARN, true);
+            bad.setPadding(0, dp(4), 0, dp(4));
+            c.addView(bad);
+        }
+        String failed = driverFailedNote();
+        if (!failed.isEmpty()) {
+            TextView fl = text("Last custom driver that did not start the game: " + failed, 12, WARN, true);
+            fl.setPadding(0, dp(2), 0, dp(4));
+            c.addView(fl);
+        }
         c.addView(space(8));
         Button stock = button(custom ? "Switch to the phone's own driver (stock)" : "Phone's own driver (stock) is active", custom ? ACCENT2 : SURF3);
         stock.setEnabled(custom);
@@ -1632,7 +1667,7 @@ public class LauncherActivity extends Activity {
         dd.addView(imp, new LinearLayout.LayoutParams(-1, dp(48)));
         dd.addView(space(6));
         Button rm = button("Remove the custom driver files", SURF3);
-        rm.setOnClickListener(v -> confirm("Remove all custom driver files?", "Remove", () -> { deleteTree(new File(root, "driver")); deleteTree(store); toast("Custom driver files removed"); show(5); }));
+        rm.setOnClickListener(v -> confirm("Remove all custom driver files?", "Remove", () -> { deleteTree(new File(root, "driver")); deleteTree(store); new File(root, DRIVER_FAILED).delete(); toast("Custom driver files removed"); show(5); }));
         dd.addView(rm, new LinearLayout.LayoutParams(-1, dp(48)));
         content.addView(dd);
 
@@ -1673,20 +1708,133 @@ public class LauncherActivity extends Activity {
         return k != null && k.length > 0 && npdm.exists();
     }
     String customDriverName() {
-        File d = new File(root, "driver"), meta = new File(d, "meta.json");
-        if (!d.isDirectory()) return "none";
+        File d = new File(root, "driver");
+        if (driverLib(d, null) == null) return "none";          /* 0.6.4: an unusable package counts as none (stock) */
         try {
-            String s = new String(readAll(new FileInputStream(meta)), StandardCharsets.UTF_8);
+            String s = new String(readAll(new FileInputStream(new File(d, "meta.json"))), StandardCharsets.UTF_8);
             int i = s.indexOf("\"name\"");
             if (i >= 0) { int a = s.indexOf('"', s.indexOf(':', i) + 1), b2 = s.indexOf('"', a + 1); if (a > 0 && b2 > a) return s.substring(a + 1, b2); }
         } catch (Exception ignored) { }
-        String[] k = d.list();
-        return k != null && k.length > 0 ? "installed" : "none";
+        return "installed";
     }
     String driverStatus() {
         String n = customDriverName();
         boolean sys = "system".equals(new Ini(new File(config, "graphics.ini")).get("driver", "custom"));
         return n.equals("none") || sys ? "phone's own" : n;
+    }
+    boolean customDriverActive() { return !"phone's own".equals(driverStatus()); }
+
+    /* 0.6.4, the custom driver guard. Measured cause of the v0.6.2 launch crash on the OnePlus CPH2747 (SM8850,
+     * Android 17): the new Drivers tab could leave graphics.ini driver = custom with a Turnip driver package in
+     * files/driver. The runtime (runtime/android/android_driver.c) then loads that driver instead of the phone's own;
+     * the new Turnip builds are experimental on this phone and the game stops right after it starts. The launcher now:
+     *  - checks the package before every start: meta.json libraryName (or the first .so) must name a real, 64-bit ARM
+     *    (AArch64) shared library of a sane size, and meta.json minApi must not be newer than this Android;
+     *  - writes a trial marker when the game starts with a custom driver, and GameActivity writes a clean-exit marker
+     *    when the player leaves the game normally; if the game ended early without the clean-exit marker, the app
+     *    switches to the phone's own driver (graphics.ini driver = system) and says so;
+     *  - refuses to activate or download a package that fails the check. */
+    static final String DRIVER_TRIAL = ".driver_trial", DRIVER_CLEAN = ".game_clean_exit", DRIVER_FAILED = ".driver_failed";
+
+    /* Returns the library file name of a usable driver package in dir, or null; why[0] gets a short reason. */
+    static String driverLib(File dir, String[] why) {
+        if (dir == null || !dir.isDirectory()) { if (why != null) why[0] = "no driver folder"; return null; }
+        String lib = "";
+        int minApi = 0;
+        File meta = new File(dir, "meta.json");
+        if (meta.isFile()) {
+            try {
+                JSONObject o = new JSONObject(new String(readAll(new FileInputStream(meta)), StandardCharsets.UTF_8));
+                lib = o.optString("libraryName", "").trim();
+                minApi = o.optInt("minApi", 0);
+            } catch (Exception ignored) { }
+        }
+        if (lib.isEmpty() || lib.contains("/") || lib.contains("\\")) {
+            lib = "";
+            File[] k = dir.listFiles();
+            if (k != null) for (File f : k) if (f.isFile() && f.getName().endsWith(".so")) { lib = f.getName(); break; }
+        }
+        if (lib.isEmpty()) { if (why != null) why[0] = "no .so library in files/driver"; return null; }
+        File f = new File(dir, lib);
+        if (!f.isFile()) { if (why != null) why[0] = "the library " + lib + " named in meta.json is missing"; return null; }
+        if (f.length() < 65536) { if (why != null) why[0] = lib + " is too small to be a Vulkan driver"; return null; }
+        if (minApi > android.os.Build.VERSION.SDK_INT) { if (why != null) why[0] = "the driver needs Android API " + minApi + " or newer"; return null; }
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] h = new byte[64];
+            int n = 0;
+            for (int r; n < 64 && (r = in.read(h, n, 64 - n)) >= 0; ) n += r;
+            if (n < 64 || h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F' || h[4] != 2 || h[5] != 1
+                    || (h[18] & 0xff) != 0xB7 || (h[19] & 0xff) != 0) {
+                if (why != null) why[0] = lib + " is not a 64-bit ARM (AArch64) library";
+                return null;
+            }
+        } catch (Exception e) { if (why != null) why[0] = "could not read " + lib; return null; }
+        return lib;
+    }
+
+    void markDriverFailed(String note) {
+        try (OutputStream o = new FileOutputStream(new File(root, DRIVER_FAILED))) { o.write((note + "\n").getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) { }
+    }
+    String driverFailedNote() {
+        try { return new String(readAll(new FileInputStream(new File(root, DRIVER_FAILED))), StandardCharsets.UTF_8).trim(); }
+        catch (Exception e) { return ""; }
+    }
+    /* Turns an unusable custom driver off (stock) before a start. Returns the reason when it changed a setting, else null. */
+    String guardDriver() {
+        File d = new File(root, "driver");
+        if (!d.isDirectory()) return null;
+        String[] why = new String[1];
+        if (driverLib(d, why) != null) return null;
+        Ini g = new Ini(new File(config, "graphics.ini"));
+        if (!"system".equalsIgnoreCase(g.get("driver", "custom"))) g.set("driver", "system");
+        markDriverFailed(driverLabel(d) + " (" + why[0] + ")");
+        return why[0];
+    }
+    /* Every start of the game goes through here: the driver guard, then a trial marker when a custom driver is active. */
+    void startGame() {
+        guardDriver();
+        File clean = new File(root, DRIVER_CLEAN), trial = new File(root, DRIVER_TRIAL);
+        clean.delete();
+        trial.delete();
+        if (customDriverActive()) {
+            try (OutputStream o = new FileOutputStream(trial)) {
+                o.write((customDriverName() + "\n" + android.os.SystemClock.elapsedRealtime()).getBytes(StandardCharsets.UTF_8));
+            } catch (Exception ignored) { }
+        }
+        startActivity(new Intent(this, GameActivity.class));
+    }
+    /* Back on the launcher: a custom-driver start that ended early without GameActivity's clean-exit marker failed.
+     * Switch to the phone's own driver (stock) so the next Play works. */
+    private int trialTries;
+    void driverTrialCheck() {
+        if (root == null) return;
+        File trial = new File(root, DRIVER_TRIAL);
+        if (!trial.exists()) { trialTries = 0; return; }
+        if (gameProcessAlive()) {                             /* the game's process may take a moment to end after a crash */
+            if (trialTries++ < 30) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::driverTrialCheck, 1000);
+            return;
+        }
+        trialTries = 0;
+        String name = "the custom driver";
+        long t0 = 0;
+        try {
+            String s = new String(readAll(new FileInputStream(trial)), StandardCharsets.UTF_8).trim();
+            int nl = s.indexOf('\n');
+            if (nl > 0) { name = s.substring(0, nl); try { t0 = Long.parseLong(s.substring(nl + 1).trim()); } catch (Exception ignored) { } }
+            else if (!s.isEmpty()) name = s;
+        } catch (Exception ignored) { }
+        trial.delete();
+        boolean clean = new File(root, DRIVER_CLEAN).exists();
+        new File(root, DRIVER_CLEAN).delete();
+        long ran = android.os.SystemClock.elapsedRealtime() - t0;
+        if (clean || t0 <= 0 || ran < 0 || ran > 180000) return;       /* left normally, or a marker from an old start */
+        new Ini(new File(config, "graphics.ini")).set("driver", "system");
+        markDriverFailed(name + " (the game closed " + Math.max(1, ran / 1000) + " s after it started)");
+        new AlertDialog.Builder(this).setTitle("Switched back to the phone's own driver")
+            .setMessage("The game closed right after it started with the custom driver \"" + name + "\".\n\n"
+                + "The app switched back to your phone's own graphics driver (stock). Tap Play to start the game again. "
+                + "You can try another custom driver from the Drivers tab.")
+            .setPositiveButton("OK", null).show();
     }
 
     /* ------------------------------------------------------------ small views: Material 3 Expressive */
@@ -1922,7 +2070,7 @@ public class LauncherActivity extends Activity {
      * phone's own version says nothing, so the check is for the phone's own driver only; "Start anyway" in case the phone
      * declares less than its driver has. */
     void vulkanOk(Runnable start) {
-        boolean custom = !"phone's own".equals(driverStatus());
+        boolean custom = customDriverActive();
         boolean v13 = getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x403000);
         if (custom || v13) { start.run(); return; }
         String have = "an older Vulkan version";
@@ -1968,7 +2116,7 @@ public class LauncherActivity extends Activity {
                             .getBytes(StandardCharsets.UTF_8));
                     }
                     try (FileOutputStream o = new FileOutputStream(benchMarker())) { o.write("1\n".getBytes(StandardCharsets.UTF_8)); }
-                    startActivity(new Intent(this, GameActivity.class));
+                    startGame();
                 } catch (Exception e) { toast("The benchmark could not start: " + e.getMessage()); benchFinishNow(); }
             }).setNegativeButton("Cancel", null).show();
     }

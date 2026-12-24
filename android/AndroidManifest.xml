@@ -4,8 +4,8 @@
      app's external files folder (tools/android/push_data.py). A private build for the owner of the game. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.mobileodyssey.game"
-    android:versionCode="68"
-    android:versionName="0.6.3">
+    android:versionCode="69"
+    android:versionName="0.6.4">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
     <!-- fork: GameBanana mod list and downloads, GitHub Turnip driver list and downloads -->

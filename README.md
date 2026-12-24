@@ -73,28 +73,44 @@ The port already has the hook: `runtime/android/android_driver.c` loads a custom
 
 ### 6. App icon
 
-`tools/android/make_icon.py` draws a clean, flat placeholder: a bold coral ring and a mint dot on a deep plum field. It is a normal adaptive icon: one background PNG + one foreground PNG per density (`mipmap-mdpi` ... `mipmap-xxxhdpi`), the themed layer (`drawable/ic_launcher_monochrome.xml`, from the Cappy SVG) and `mipmap-anydpi-v26/ic_launcher.xml`. To swap the normal icon, edit the colours/drawing in `background()` and `foreground()`, or set `SMO_ICON=/path/picture.png` (with transparency) to put your own picture in the middle. Manifest version bumped to 0.6.3 (68).
+`tools/android/make_icon.py` draws a clean, flat placeholder: a bold coral ring and a mint dot on a deep plum field. It is a normal adaptive icon: one background PNG + one foreground PNG per density (`mipmap-mdpi` ... `mipmap-xxxhdpi`), the themed layer (`drawable/ic_launcher_monochrome.xml`, from the Cappy SVG) and `mipmap-anydpi-v26/ic_launcher.xml`. To swap the normal icon, edit the colours/drawing in `background()` and `foreground()`, or set `SMO_ICON=/path/picture.png` (with transparency) to put your own picture in the middle. Manifest version bumped to 0.6.4 (69).
+
+### 7. 0.6.4: game launch crash fix, custom driver guard
+
+The game closed right after it started on the OnePlus CPH2747 (SM8850, Android 17) with the v0.6.2 build. From the code, the only v0.6.2 change that reaches the game process is the new Drivers tab: **Use** copies a Turnip driver to `files/driver` and writes `graphics.ini driver = custom`. The runtime (`runtime/android/android_driver.c`) then loads that driver instead of the phone's own driver. The Turnip builds on that page are experimental on this phone, so the game gets a black picture (the 60 fps counter and the touch controls still draw) and closes. The other v0.6.2 changes cannot break the startup: the `INTERNET` permission, the tab row and the button colours are UI only.
+
+Guard added in the launcher (`LauncherActivity.java`, `GameActivity.java`):
+- **Unusable package off (stock):** before every game start the package in `files/driver` is checked. `meta.json` `libraryName` (or the first `.so`) must name a real AArch64 (64-bit ARM) shared library, at least 64 KB, and `minApi` must not be newer than the phone. A bad package is switched off (`graphics.ini driver = system`) and the phone's own driver is used.
+- **Automatic fallback:** every game start with a custom driver writes a trial marker. `GameActivity` writes a clean-exit marker when the player leaves through Exit or Restart. If the game ends early (under 3 minutes) without that marker, the app switches to `driver = system`, shows "Switched back to the phone's own driver", and the next Play uses stock.
+- **No bad activations:** Get, Use and Install a driver package (.zip) check the package before making it active. The Drivers tab shows why a package is not used, and the last driver that failed to start.
+- **Fresh installs:** the boost `on` to `auto` migration now waits until the runtime has written `graphics.ini` on the first game start, so it also applies to a new install.
+- Diagnostics are in the exported logs too (`info.txt`: `custom driver`, `graphics driver`, `driver failed`).
+
+If the game still closes with the phone's own driver, send the `Advanced` -> `Export logs...` zip: `info.txt`, `log.txt` and `logcat.txt` name the cause.
 
 ### What the CI APK contains (important)
+
+**The new touch controls and icon set cannot be built on CI. They are in the fork's native C source (`runtime/android/nnpad_android.c`, `runtime/nvn_vk_draw.c`, `runtime/android/android_main.c`) and are part of `libsmo.so`. `libsmo.so` must be linked together with the lifted game code (`build/lift/main`, 257 objects) and the generated tables (`build/android/gen`), which come from your own game dump. So the CI APK keeps the upstream 0.6 `libsmo.so` and its old round white controls. WINDOWS_BUILD.md gives the exact steps to build the native runtime on your own PC with your dump.**
 
 The lifted game code that `libsmo.so` is built from (`build/android/lift/main/*.c`, `build/android/gen/*`) is made from a game dump the builder owns and is not in this repository. So the GitHub Actions build (`.github/workflows/build-apk.yml`):
 1. downloads the upstream release `b0.6` asset `odyssey-0.6.apk`,
 2. takes its `lib/arm64-v8a/*.so` (native runtime + libadrenotools hooks),
 3. builds the fork's launcher with `tools/android/build_apk.py --abi arm64-v8a`,
-4. publishes `app-debug.apk` as a GitHub release (tag `v0.6.3`) and as a workflow artifact.
+4. publishes `app-debug.apk` as a GitHub release (tag `v0.6.4`) and as a workflow artifact.
 
-**Therefore the CI APK has the new launcher, Mods page, Material 3 screens, boost default/migration in the launcher and the new icon, but the native runtime is the upstream 0.6 one.** The native C changes (icon set, new thumb layout, adaptive controls, boost default in the runtime, thermal guard) are in the source only and become active when you build the native runtime yourself with your own game dump (see `BUILDING.md` and `tools/android/build_runtime.py`; `tools/android/build_apk.py` then uses your `libsmo.so`).
+**Therefore the CI APK has the new launcher, Mods page, Material 3 screens, driver guard, boost migration in the launcher and the new icon, but the native runtime is the upstream 0.6 one.** The old round white controls in the CI APK are expected. The native C changes (icon set, new thumb layout, adaptive controls, boost default in the runtime, thermal guard) are in the source only and become active when you build the native runtime yourself with your own game dump: follow WINDOWS_BUILD.md (also `BUILDING.md` and `tools/android/build_runtime.py`; `tools/android/build_apk.py` then uses your `libsmo.so`).
 
 The CI APK is **debug-signed with a newly generated key on every run**. It cannot install over the upstream release (which has its own key) or over another CI build. Uninstall the old app first — this deletes imported game files and cache. If you want update-in-place, build with your own stable key.
 
 ### Test on your phone (OnePlus CPH2747, Android 17)
 
 Not verified here: no phone and no emulator were available. Please check:
-- Launcher: all five tabs open; every old button is present; text is readable; the page is not under the status bar or the navigation bar.
-- Mods: install a mod .zip (with and without a top folder) and a mod folder; switch on/off; remove; restart the game and confirm the mod effect.
-- Graphics: CPU boost shows Auto by default; old graphics.ini with `boost = on` becomes Auto after the first launch.
-- Use the in-game menu (touch) to confirm button text is readable.
-- Native features (only after a full native build with your dump): icons on all buttons; thumb layout; controls hidden in menus and loading; ZL/ZR icon swaps; Cappy return icon; capture icons if the functions TSV is present; phone stays cooler with boost Auto and the thermal guard over a 20+ minute session.
+- Game start (the urgent fix): with v0.6.4 installed over the old build (or fresh), open the Drivers tab and tap **Switch to the phone's own driver (stock)**, then Play. The game should start. If the previous graphics.ini had `driver = custom` and a Turnip driver, the app now turns that off by itself when it cannot start.
+- Driver fallback: with a Turnip driver active, press Play. If the game closes within 3 minutes without Exit, the launcher must show "Switched back to the phone's own driver"; tap Play again and it starts on stock.
+- Drivers tab: shows the active driver, why a bad package is not used, and the last driver that failed.
+- Launcher: all six tabs open; every old button works; text is readable; nothing under the status bar or navigation bar.
+- Mods: install a mod .zip, switch on/off, remove; search and Load more work.
+- Controls: the CI APK still shows the old round white controls (upstream `libsmo.so`). The new illustrated icons, thumb layout and adaptive controls only show after the native build from WINDOWS_BUILD.md with your own dump.
 # SMO Android Port
 
 *Super Mario Odyssey* (version 1.0.0) running natively on Android, built on the static recompilation from

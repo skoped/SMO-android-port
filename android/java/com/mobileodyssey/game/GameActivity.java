@@ -227,6 +227,11 @@ public class GameActivity extends NativeActivity {
             nativeQuiesce();
             nativeSaveCache(true);
             runOnUiThread(() -> {
+                /* skoped fork 0.6.4: a normal exit (Exit or Restart in the menu): LauncherActivity.driverTrialCheck must
+                 * not take this for a custom-driver crash. */
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(getExternalFilesDir(null), LauncherActivity.DRIVER_CLEAN))) {
+                    o.write("1\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                } catch (Exception ignored) { }
                 if (restart) startActivity(new Intent(this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                                .putExtra(LauncherActivity.EXTRA_RESTART, true));
                 else if (isTaskRoot()) startActivity(new Intent(this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
