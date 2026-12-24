@@ -50,7 +50,7 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 D='C:/smo/dump'; K='C:/smo/dump/prod.keys'
 .venv/Scripts/python scripts/setup.py --dump "$D" --keys "$K" --only extract
 .venv/Scripts/python scripts/setup.py --dump "$D" --keys "$K" --only romfs
-.venv/Scripts/python scripts/setup.py --only functions
+.venv/Scripts/python scripts/setup.py --dump "$D" --keys "$K" --only functions
 export SMO_LAYOUT=android
 .venv/Scripts/python tools/lifter/recomp.py full
 .venv/Scripts/python tools/lifter/gen_tables.py
